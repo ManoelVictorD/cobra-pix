@@ -125,6 +125,21 @@ describe('auth', () => {
     }
     const blocked = await login(email, 'errada');
     expect(blocked.status).toBe(429);
+    expect(blocked.body.error).toMatch(/Muitas tentativas/);
+  });
+
+  it('bloqueio de login inclui Retry-After', async () => {
+    const email = 'bloqueio-retry@cobra-pix.local';
+    for (let i = 0; i < 5; i++) {
+      await login(email, 'errada');
+    }
+    const res = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/login',
+      payload: { email, password: 'errada' },
+    });
+    expect(res.statusCode).toBe(429);
+    expect(Number(res.headers['retry-after'])).toBeGreaterThan(0);
   });
 });
 
@@ -270,5 +285,42 @@ describe('portal público', () => {
     const { body } = await makeCobranca(auth!, cliente.id);
     const res = await app.inject({ method: 'POST', url: `/v1/cobrancas/${body.id as string}/confirm`, payload: {} });
     expect(res.statusCode).toBe(401);
+  });
+});
+
+describe('camadas adicionais de segurança', () => {
+  it('respostas carregam security headers (Helmet + CSP)', async () => {
+    const res = await app.inject({ method: 'GET', url: '/health' });
+    expect(res.headers['x-content-type-options']).toBe('nosniff');
+    expect(res.headers['x-frame-options']).toBe('DENY');
+    expect(res.headers['strict-transport-security']).toBeTruthy();
+    expect(res.headers['referrer-policy']).toBeTruthy();
+    const csp = String(res.headers['content-security-policy'] ?? '');
+    expect(csp).toContain("default-src 'self'");
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).toContain('fonts.googleapis.com');
+  });
+
+  it('GET /v1/clientes/:id com id inválido -> 400', async () => {
+    const { auth } = await login();
+    const res = await app.inject({ method: 'GET', url: '/v1/clientes/nao-e-uuid', headers: authedHeaders(auth!) });
+    expect(res.statusCode).toBe(400);
+  });
+
+  it('GET /v1/cobrancas com status inválido -> 400', async () => {
+    const { auth } = await login();
+    const res = await app.inject({ method: 'GET', url: '/v1/cobrancas?status=invalido', headers: authedHeaders(auth!) });
+    expect(res.statusCode).toBe(400);
+  });
+
+  it('GET /v1/cobrancas com mes fora do formato -> 400', async () => {
+    const { auth } = await login();
+    const res = await app.inject({ method: 'GET', url: '/v1/cobrancas?mes=12-2026', headers: authedHeaders(auth!) });
+    expect(res.statusCode).toBe(400);
+  });
+
+  it('portal com token fora do formato -> 404 (sem vazar existência)', async () => {
+    const res = await app.inject({ method: 'GET', url: '/p/xyz' });
+    expect(res.statusCode).toBe(404);
   });
 });

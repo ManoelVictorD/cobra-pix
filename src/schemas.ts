@@ -28,3 +28,11 @@ export const paidClaimSchema = z.object({
 });
 
 export const uuidParam = z.string().uuid();
+
+export const listCobrancasQuerySchema = z.object({
+  status: z.enum(['a_receber', 'aguardando_confirmacao', 'recebida', 'atrasada', 'cancelada']).optional(),
+  clienteId: z.string().uuid('clienteId inválido').optional(),
+  mes: z.string().regex(/^\d{4}-\d{2}$/, 'mes deve ser YYYY-MM').optional(),
+});
+
+export const portalTokenParam = z.string().regex(/^[0-9a-f]{32}$/, 'Token inválido');

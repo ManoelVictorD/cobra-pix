@@ -122,7 +122,10 @@ export class LogProvider implements WhatsAppProvider {
   readonly kind = 'log';
   async send(to: string, text: string): Promise<void> {
     // Intencional: em desenvolvimento a mensagem vai para o log, sem envio.
-    console.log(`[whatsapp:log] para=${to}\n${text}`);
+    // Sem dado pessoal no log (A11): telefone mascarado e só o tamanho do
+    // texto — nunca o conteúdo (nome/descrição da cobrança).
+    const masked = to.length > 4 ? `***${to.slice(-4)}` : '***';
+    console.log(`[whatsapp:log] para=${masked} (${text.length} caracteres, não enviado — provedor de desenvolvimento)`);
   }
 }
 

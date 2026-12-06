@@ -11,8 +11,13 @@
  *  GET  /p/:token | GET /p/:token/qr | POST /p/:token/paid   (portal público)
  *
  * Segurança: sessão por cookie HttpOnly + CSRF em todo POST/PUT/DELETE
- * autenticado; rate limit no login; portal só por token aleatório de 128 bits
+ * autenticado; rate limit no login (bloqueio progressivo) e na API/portal
+ * (429 + Retry-After); CSP restritiva via Helmet; CORS ausente por decisão
+ * (same-origin — o painel é servido pelo próprio servidor, sem origem
+ * cruzada); portal só por token aleatório de 128 bits
  * (token errado -> 404, sem vazar existência); sem log de dado pessoal.
+ * Não há webhook de pagamento recebido na v1 (confirmação manual) — não há
+ * assinatura HMAC a verificar; a v2 com PSP deve exigir webhook assinado.
  */
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import fastifyHelmet from '@fastify/helmet';
@@ -27,7 +32,8 @@ import type { AppConfig } from './config.js';
 import { LoginRateLimiter, SESSION_COOKIE, SessionStore, verifyAdminPassword } from './auth.js';
 import { reminderSchedule, chargeTxid } from './services/billing.js';
 import { confirmPayment } from './services/payments.js';
-import { cobrancaSchema, clienteSchema, loginSchema, paidClaimSchema } from './schemas.js';
+import { cobrancaSchema, clienteSchema, listCobrancasQuerySchema, loginSchema, paidClaimSchema, portalTokenParam, uuidParam } from './schemas.js';
+import { RateLimiter } from './rateLimit.js';
 import type { Cobranca, Store } from './store.js';
 import { newPortalToken } from './store.js';
 import type { WhatsAppProvider } from './services/whatsapp/provider.js';
@@ -55,6 +61,26 @@ function badRequest(reply: FastifyReply, message: string) {
   return reply.code(400).send({ error: message });
 }
 
+/** Valida um parâmetro :id como UUID; responde 400 e retorna null se inválido. */
+function parseUuidParam(reply: FastifyReply, value: string): string | null {
+  const result = uuidParam.safeParse(value);
+  if (!result.success) {
+    badRequest(reply, 'Identificador inválido');
+    return null;
+  }
+  return result.data;
+}
+
+/** Valida o token do portal (32 hex); responde 404 e retorna null se inválido (sem vazar existência). */
+function parsePortalToken(reply: FastifyReply, value: string): string | null {
+  const result = portalTokenParam.safeParse(value);
+  if (!result.success) {
+    reply.code(404).send({ error: 'Cobrança não encontrada' });
+    return null;
+  }
+  return result.data;
+}
+
 function portalView(cobranca: Cobranca, clienteNome: string) {
   return {
     descricao: cobranca.descricao,
@@ -71,11 +97,49 @@ function portalView(cobranca: Cobranca, clienteNome: string) {
 export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const { config, store, whatsapp } = options;
   const now = options.now ?? (() => new Date());
-  const app = Fastify({ logger: false });
+  // Limite de payload + timeouts (DoS por payload gigante / conexão lenta).
+  const app = Fastify({ logger: false, bodyLimit: 256 * 1024, connectionTimeout: 30_000, requestTimeout: 30_000 });
   const sessions = new SessionStore();
   const loginLimiter = new LoginRateLimiter();
+  // Rate limit geral da API/portal (por IP): 300 req/min em /v1/*, 60 req/min no portal público.
+  const apiLimiter = new RateLimiter(300, 60_000);
+  const portalLimiter = new RateLimiter(60, 60_000);
 
-  await app.register(fastifyHelmet, { contentSecurityPolicy: false });
+  // CSP restritiva via Helmet (o painel é React SPA servido aqui mesmo;
+  // fontes externas só do Google Fonts, declarado no web/index.html).
+  // HSTS, nosniff, referrer-policy e frameguard vêm dos padrões do Helmet.
+  await app.register(fastifyHelmet, {
+    frameguard: { action: 'deny' },
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        baseUri: ["'self'"],
+        frameAncestors: ["'none'"],
+        formAction: ["'self'"],
+        imgSrc: ["'self'", 'data:'],
+        scriptSrc: ["'self'"],
+        styleSrc: ["'self'", 'https://fonts.googleapis.com'],
+        fontSrc: ["'self'", 'https://fonts.gstatic.com'],
+        connectSrc: ["'self'"],
+        objectSrc: ["'none'"],
+      },
+    },
+  });
+
+  // --- Rate limit geral (antes da autenticação) ------------------------------
+  app.addHook('onRequest', async (request, reply) => {
+    const url = request.url;
+    if (url === '/health') return;
+    const limiter = url.startsWith('/v1/') ? apiLimiter : url.startsWith('/p/') ? portalLimiter : null;
+    if (!limiter) return;
+    const retryAfter = limiter.check(request.ip);
+    if (retryAfter > 0) {
+      return reply
+        .header('Retry-After', String(retryAfter))
+        .code(429)
+        .send({ error: 'Muitas requisições. Tente novamente em breve.' });
+    }
+  });
 
   // --- Auth: sessão por cookie + CSRF -------------------------------------
   app.addHook('onRequest', async (request, reply) => {
@@ -106,7 +170,10 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     if (!parsed.ok) return badRequest(reply, parsed.error);
     const key = `${request.ip}:${parsed.data.email.toLowerCase()}`;
     if (!loginLimiter.check(key)) {
-      return reply.code(429).send({ error: 'Muitas tentativas. Tente novamente em 5 minutos.' });
+      return reply
+        .header('Retry-After', String(loginLimiter.retryAfterSeconds(key)))
+        .code(429)
+        .send({ error: 'Muitas tentativas. Tente novamente em 15 minutos.' });
     }
     const ok =
       parsed.data.email.toLowerCase() === config.adminEmail.toLowerCase() &&
@@ -147,7 +214,9 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   app.get('/v1/clientes', async () => store.listClientes());
 
   app.get('/v1/clientes/:id', async (request, reply) => {
-    const cliente = await store.getCliente((request.params as { id: string }).id);
+    const id = parseUuidParam(reply, (request.params as { id: string }).id);
+    if (!id) return;
+    const cliente = await store.getCliente(id);
     if (!cliente) return reply.code(404).send({ error: 'Cliente não encontrado' });
     return cliente;
   });
@@ -155,13 +224,17 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   app.put('/v1/clientes/:id', async (request, reply) => {
     const parsed = parseBody(clienteSchema, request.body);
     if (!parsed.ok) return badRequest(reply, parsed.error);
-    const updated = await store.updateCliente((request.params as { id: string }).id, parsed.data);
+    const id = parseUuidParam(reply, (request.params as { id: string }).id);
+    if (!id) return;
+    const updated = await store.updateCliente(id, parsed.data);
     if (!updated) return reply.code(404).send({ error: 'Cliente não encontrado' });
     return updated;
   });
 
   app.delete('/v1/clientes/:id', async (request, reply) => {
-    const deleted = await store.deleteCliente((request.params as { id: string }).id);
+    const id = parseUuidParam(reply, (request.params as { id: string }).id);
+    if (!id) return;
+    const deleted = await store.deleteCliente(id);
     if (!deleted) return reply.code(404).send({ error: 'Cliente não encontrado' });
     return { ok: true };
   });
@@ -209,24 +282,33 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     return reply.code(201).send(cobranca);
   });
 
-  app.get('/v1/cobrancas', async (request) => {
-    const query = request.query as { status?: string; clienteId?: string; mes?: string };
+  app.get('/v1/cobrancas', async (request, reply) => {
+    const parsed = listCobrancasQuerySchema.safeParse(request.query);
+    if (!parsed.success) {
+      const first = parsed.error.issues[0];
+      return badRequest(reply, first ? `${first.path.join('.')}: ${first.message}` : 'Consulta inválida');
+    }
+    const query = parsed.data;
     return store.listCobrancas({
-      status: query.status as Cobranca['status'] | undefined,
+      status: query.status,
       clienteId: query.clienteId,
       mes: query.mes,
     });
   });
 
   app.get('/v1/cobrancas/:id', async (request, reply) => {
-    const cobranca = await store.getCobranca((request.params as { id: string }).id);
+    const id = parseUuidParam(reply, (request.params as { id: string }).id);
+    if (!id) return;
+    const cobranca = await store.getCobranca(id);
     if (!cobranca) return reply.code(404).send({ error: 'Cobrança não encontrada' });
     const eventos = await store.listEventos(cobranca.id);
     return { ...cobranca, eventos };
   });
 
   app.post('/v1/cobrancas/:id/cancel', async (request, reply) => {
-    const cobranca = await store.getCobranca((request.params as { id: string }).id);
+    const id = parseUuidParam(reply, (request.params as { id: string }).id);
+    if (!id) return;
+    const cobranca = await store.getCobranca(id);
     if (!cobranca) return reply.code(404).send({ error: 'Cobrança não encontrada' });
     if (cobranca.status === 'recebida') {
       return reply.code(400).send({ error: 'Cobrança já recebida não pode ser cancelada' });
@@ -237,7 +319,9 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   });
 
   app.post('/v1/cobrancas/:id/confirm', async (request, reply) => {
-    const cobranca = await store.getCobranca((request.params as { id: string }).id);
+    const id = parseUuidParam(reply, (request.params as { id: string }).id);
+    if (!id) return;
+    const cobranca = await store.getCobranca(id);
     if (!cobranca) return reply.code(404).send({ error: 'Cobrança não encontrada' });
     if (cobranca.status !== 'aguardando_confirmacao' && cobranca.status !== 'a_receber' && cobranca.status !== 'atrasada') {
       return reply.code(400).send({ error: `Cobrança com status ${cobranca.status} não pode ser confirmada` });
@@ -271,14 +355,18 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
 
   // --- Portal público (sem login, só por token) ------------------------------
   app.get('/p/:token', async (request, reply) => {
-    const cobranca = await store.getCobrancaByToken((request.params as { token: string }).token);
+    const token = parsePortalToken(reply, (request.params as { token: string }).token);
+    if (!token) return;
+    const cobranca = await store.getCobrancaByToken(token);
     if (!cobranca) return reply.code(404).send({ error: 'Cobrança não encontrada' });
     const cliente = await store.getCliente(cobranca.clienteId);
     return portalView(cobranca, cliente?.nome ?? 'Cliente');
   });
 
   app.get('/p/:token/qr', async (request, reply) => {
-    const cobranca = await store.getCobrancaByToken((request.params as { token: string }).token);
+    const token = parsePortalToken(reply, (request.params as { token: string }).token);
+    if (!token) return;
+    const cobranca = await store.getCobrancaByToken(token);
     if (!cobranca) return reply.code(404).send({ error: 'Cobrança não encontrada' });
     const png = await QRCode.toBuffer(cobranca.brcode, { type: 'png', width: 400, margin: 1 });
     return reply.header('Content-Type', 'image/png').send(png);
@@ -287,7 +375,9 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   app.post('/p/:token/paid', async (request, reply) => {
     const parsed = parseBody(paidClaimSchema, request.body ?? {});
     if (!parsed.ok) return badRequest(reply, parsed.error);
-    const cobranca = await store.getCobrancaByToken((request.params as { token: string }).token);
+    const token = parsePortalToken(reply, (request.params as { token: string }).token);
+    if (!token) return;
+    const cobranca = await store.getCobrancaByToken(token);
     if (!cobranca) return reply.code(404).send({ error: 'Cobrança não encontrada' });
     if (cobranca.status === 'recebida') {
       return reply.code(400).send({ error: 'Esta cobrança já foi confirmada como recebida' });

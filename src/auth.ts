@@ -6,7 +6,8 @@
  *   Secure em produção, expiração de 12 h. Revogada ao trocar a senha
  *   (aqui: ao reiniciar com outro hash — as sessões vivem em memória).
  * - CSRF: token por sessão, exigido em todo POST/PUT/DELETE autenticado.
- * - Rate limit no login: 5 tentativas por e-mail+IP -> bloqueio de 5 min.
+ * - Rate limit no login: 5 tentativas por e-mail+IP -> bloqueio progressivo
+ *   de 15 min (60 min em reincidência na última hora).
  */
 import * as argon2 from 'argon2';
 import { randomBytes } from 'node:crypto';
@@ -63,27 +64,58 @@ export async function hashPassword(password: string): Promise<string> {
   return argon2.hash(password);
 }
 
-/** Rate limit de login em memória: 5 tentativas -> bloqueio de 5 minutos. */
+/**
+ * Rate limit de login em memória, com bloqueio PROGRESSIVO:
+ * 5 tentativas falhas (e-mail+IP) em 15 min -> bloqueio de 15 min;
+ * se houver outro bloqueio na última hora, o bloqueio seguinte é de 60 min.
+ * O sucesso limpa o contador. CAPTCHA não foi adotado (sem provedor externo
+ * e sem segredo de terceiros neste projeto auto-hospedado — ver THREAT-MODEL).
+ */
 export class LoginRateLimiter {
-  private attempts = new Map<string, { count: number; resetAt: number }>();
+  private attempts = new Map<
+    string,
+    { failures: number[]; blockedUntil: number; lastBlockAt: number; blocks: number }
+  >();
   readonly maxAttempts = 5;
-  readonly windowMs = 5 * 60 * 1000;
+  readonly windowMs = 15 * 60 * 1000;
+  readonly firstBlockMs = 15 * 60 * 1000;
+  readonly repeatBlockMs = 60 * 60 * 1000;
 
   /** Retorna true se a tentativa é permitida; false se bloqueada. */
-  check(key: string): boolean {
-    const now = Date.now();
+  check(key: string, now = Date.now()): boolean {
     const entry = this.attempts.get(key);
-    if (entry && entry.resetAt > now && entry.count >= this.maxAttempts) return false;
-    return true;
+    if (!entry) return true;
+    return now >= entry.blockedUntil;
   }
 
-  recordFailure(key: string): void {
-    const now = Date.now();
+  /** Segundos até o fim do bloqueio (0 se não bloqueado) — para `Retry-After`. */
+  retryAfterSeconds(key: string, now = Date.now()): number {
+    const entry = this.blockedEntry(key, now);
+    if (!entry) return 0;
+    return Math.max(0, Math.ceil((entry.blockedUntil - now) / 1000));
+  }
+
+  private blockedEntry(key: string, now: number) {
     const entry = this.attempts.get(key);
-    if (!entry || entry.resetAt <= now) {
-      this.attempts.set(key, { count: 1, resetAt: now + this.windowMs });
-    } else {
-      entry.count += 1;
+    if (!entry || now >= entry.blockedUntil) return undefined;
+    return entry;
+  }
+
+  recordFailure(key: string, now = Date.now()): void {
+    let entry = this.attempts.get(key);
+    if (!entry) {
+      entry = { failures: [], blockedUntil: 0, lastBlockAt: 0, blocks: 0 };
+      this.attempts.set(key, entry);
+    }
+    if (now < entry.blockedUntil) return; // já bloqueado: não estende por tentativa
+    entry.failures = entry.failures.filter((t) => now - t < this.windowMs);
+    entry.failures.push(now);
+    if (entry.failures.length >= this.maxAttempts) {
+      const repeat = entry.blocks > 0 && now - entry.lastBlockAt < 60 * 60 * 1000;
+      entry.blocks += 1;
+      entry.lastBlockAt = now;
+      entry.blockedUntil = now + (repeat ? this.repeatBlockMs : this.firstBlockMs);
+      entry.failures = [];
     }
   }
 

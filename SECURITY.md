@@ -25,6 +25,12 @@ clientes do MEI). As proteções da v1 estão documentadas em
 - QR Pix estático gerado localmente, sem PSP e sem dado sensível em log;
 - dependências atualizadas via Dependabot; CI com Trivy e Gitleaks.
 
+## Rotação de segredos
+
+Se um segredo vazar, rotacione-o imediatamente (procedimento por segredo em
+`docs/THREAT-MODEL.md`, seção "Rotação de segredos") e revogue o antigo no
+provedor. Nenhum segredo está hardcoded — todos vivem em variáveis de ambiente.
+
 ## O que o projeto NÃO faz
 
 - Não guarda credenciais de WhatsApp no repositório (a sessão vive em
