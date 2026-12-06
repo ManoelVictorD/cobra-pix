@@ -8,14 +8,14 @@
 # para aplicar os fixes de segurança do bookworm. O que não tem fix
 # disponível está documentado em .trivyignore.
 
-FROM node:20-alpine AS web-build
+FROM node:25-alpine AS web-build
 WORKDIR /app/web
 COPY web/package.json web/package-lock.json* ./
 RUN npm ci --no-audit --no-fund || npm install --no-audit --no-fund
 COPY web/ ./
 RUN npm run build
 
-FROM node:20-slim AS server-build
+FROM node:26-slim AS server-build
 WORKDIR /app
 COPY package.json package-lock.json* ./
 RUN npm ci --no-audit --no-fund || npm install --no-audit --no-fund
@@ -25,7 +25,7 @@ COPY migrations/ ./migrations/
 RUN npm run build \
   && npm prune --omit=dev --no-audit --no-fund
 
-FROM node:20-slim AS runtime
+FROM node:26-slim AS runtime
 ENV NODE_ENV=production
 WORKDIR /app
 RUN groupadd -r cobra && useradd -r -g cobra cobra \
