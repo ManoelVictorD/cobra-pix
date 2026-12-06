@@ -1,5 +1,12 @@
 # syntax=docker/dockerfile:1
 # cobra-pix — imagem multi-stage, usuário não-root.
+#
+# O runtime NÃO contém npm: o node_modules de produção vem do estágio de
+# build. O npm empacotado na imagem base traz pacotes com CVEs conhecidas
+# (tar, pacote, sigstore, glob, cross-spawn) que o app nunca usa — removê-lo
+# elimina essa superfície. Os pacotes Debian são atualizados (apt upgrade)
+# para aplicar os fixes de segurança do bookworm. O que não tem fix
+# disponível está documentado em .trivyignore.
 
 FROM node:20-alpine AS web-build
 WORKDIR /app/web
@@ -8,22 +15,25 @@ RUN npm ci --no-audit --no-fund || npm install --no-audit --no-fund
 COPY web/ ./
 RUN npm run build
 
-FROM node:20-alpine AS server-build
+FROM node:20-slim AS server-build
 WORKDIR /app
 COPY package.json package-lock.json* ./
 RUN npm ci --no-audit --no-fund || npm install --no-audit --no-fund
 COPY tsconfig.json ./
 COPY src/ ./src/
 COPY migrations/ ./migrations/
-RUN npm run build
+RUN npm run build \
+  && npm prune --omit=dev --no-audit --no-fund
 
 FROM node:20-slim AS runtime
 ENV NODE_ENV=production
 WORKDIR /app
 RUN groupadd -r cobra && useradd -r -g cobra cobra \
-  && mkdir -p /app/data && chown -R cobra:cobra /app
-COPY --chown=cobra:cobra package.json package-lock.json* ./
-RUN npm ci --omit=dev --no-audit --no-fund || npm install --omit=dev --no-audit --no-fund
+  && mkdir -p /app/data && chown -R cobra:cobra /app \
+  && apt-get update && apt-get upgrade -y && apt-get clean \
+  && rm -rf /var/lib/apt/lists/*
+COPY --from=server-build --chown=cobra:cobra /app/package.json ./
+COPY --from=server-build --chown=cobra:cobra /app/node_modules ./node_modules
 COPY --from=server-build --chown=cobra:cobra /app/dist ./dist
 COPY --from=server-build --chown=cobra:cobra /app/migrations ./migrations
 COPY --from=web-build --chown=cobra:cobra /app/web/dist ./web/dist

@@ -1,0 +1,29 @@
+# .trivyignore — CVEs aceitas e documentadas (não há fix disponível).
+#
+# Regra: um CVE só entra aqui quando o Trivy indica que não há versão
+# corrigida (will_not_fix / fix_deferred / affected sem fix) E o componente
+# não é usado pelo cobra-pix. Tudo com fix disponível é corrigido de verdade
+# (apt upgrade no Dockerfile, upgrade de dependência) — nunca ignorado.
+# Revisar esta lista a cada Dependabot/Trivy: um CVE some daqui quando o fix sair.
+
+# CVE-2023-45853 — zlib1g (MiniZip integer overflow). Debian marcou
+# will_not_fix no bookworm. O app não processa arquivos zip.
+CVE-2023-45853
+
+# CVE-2026-41992 — gzip (information disclosure via global buffer).
+# Fix adiado pelo Debian (fix_deferred). O app nunca invoca o gzip.
+CVE-2026-41992
+
+# CVE-2026-16742 — systemd-homed (local privilege escalation).
+# Fix adiado (fix_deferred). Não há systemd-homed num container.
+CVE-2026-16742
+
+# CVE-2026-53613 — util-linux mount (TOCTOU via ancestor directory).
+# Sem versão corrigida publicada no bookworm até o scan. O app nunca
+# monta nada nem invoca o mount.
+CVE-2026-53613
+
+# CVE-2025-69720 — ncurses libtinfo6 (buffer overflow).
+# Sem versão corrigida publicada no bookworm até o scan. O app é um
+# servidor headless e não usa terminal.
+CVE-2025-69720
