@@ -3,11 +3,11 @@ import { Link } from 'react-router-dom';
 import { api, formatBRL, formatDate, statusLabel, type Cobranca, type Dashboard } from '../lib/api';
 
 const STATUS_STYLE: Record<Cobranca['status'], string> = {
-  a_receber: 'bg-sky-500/15 text-sky-300',
-  atrasada: 'bg-[#ffb020]/15 text-[#ffb020]',
-  recebida: 'bg-[#00d4b8]/15 text-[#00d4b8]',
-  cancelada: 'bg-slate-500/15 text-slate-400',
-  aguardando_confirmacao: 'bg-amber-500/15 text-amber-300',
+  a_receber: 'badge badge-receber',
+  atrasada: 'badge badge-atrasada',
+  recebida: 'badge badge-recebida',
+  cancelada: 'badge badge-cancelada',
+  aguardando_confirmacao: 'badge badge-aguardando',
 };
 
 export default function DashboardPage() {
@@ -53,74 +53,72 @@ export default function DashboardPage() {
     <div className="mx-auto max-w-6xl px-4 py-8">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-extrabold">Painel</h1>
-          <p className="text-sm text-slate-400">A receber, atrasado e recebido — sem perseguir ninguém no WhatsApp.</p>
+          <p className="eyebrow">Seu balcão de cobranças</p>
+          <h1 className="mt-1 font-display text-3xl font-black text-ink">Painel</h1>
+          <p className="mt-1 text-sm font-medium text-muted">A receber, atrasado e recebido — sem perseguir ninguém no WhatsApp.</p>
         </div>
         <div className="flex gap-2">
-          <a
-            href="/v1/cobrancas.csv"
-            className="rounded-lg border border-slate-600 px-4 py-2 text-sm font-semibold hover:border-[#00d4b8]"
-          >
+          <a href="/v1/cobrancas.csv" className="btn btn-outline">
             Exportar CSV
           </a>
-          <Link to="/cobrancas/nova" className="rounded-lg bg-[#00d4b8] px-4 py-2 text-sm font-bold text-[#0a1628] hover:brightness-110">
-            Nova cobrança
+          <Link to="/cobrancas/nova" className="btn btn-coral">
+            + Nova cobrança
           </Link>
         </div>
       </div>
 
-      {error && <p className="mt-4 rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-300">{error}</p>}
-      {notice && <p className="mt-4 rounded-lg bg-[#00d4b8]/10 px-3 py-2 text-sm text-[#00d4b8]">{notice}</p>}
+      {error && <p className="notice-error mt-4">{error}</p>}
+      {notice && <p className="notice-ok mt-4">{notice}</p>}
 
       {dash && (
         <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <div className="rounded-2xl border border-slate-700 bg-[#12233d] p-5">
-            <p className="text-sm text-slate-400">A receber</p>
-            <p className="mt-1 text-2xl font-extrabold">{formatBRL(dash.aReceberCents)}</p>
-            <p className="text-sm text-slate-400">{dash.aReceberCount} cobrança(s)</p>
+          <div className="card p-5">
+            <p className="text-sm font-bold text-muted">A receber</p>
+            <p className="mt-1 font-mono text-3xl font-bold tracking-tight text-plum-800">{formatBRL(dash.aReceberCents)}</p>
+            <p className="mt-1 text-sm font-medium text-muted">{dash.aReceberCount} cobrança(s)</p>
           </div>
-          <div className="rounded-2xl border border-[#ffb020]/40 bg-[#12233d] p-5">
-            <p className="text-sm text-slate-400">Atrasado</p>
-            <p className="mt-1 text-2xl font-extrabold text-[#ffb020]">{formatBRL(dash.atrasadoCents)}</p>
-            <p className="text-sm text-slate-400">{dash.atrasadoCount} cobrança(s)</p>
+          <div className="card border-coral/60! p-5">
+            <p className="text-sm font-bold text-muted">Atrasado</p>
+            <p className="mt-1 font-mono text-3xl font-bold tracking-tight text-coral-ink">{formatBRL(dash.atrasadoCents)}</p>
+            <p className="mt-1 text-sm font-medium text-muted">{dash.atrasadoCount} cobrança(s)</p>
           </div>
-          <div className="rounded-2xl border border-[#00d4b8]/40 bg-[#12233d] p-5">
-            <p className="text-sm text-slate-400">Recebido neste mês</p>
-            <p className="mt-1 text-2xl font-extrabold text-[#00d4b8]">{formatBRL(dash.recebidoMesCents)}</p>
-            <p className="text-sm text-slate-400">{dash.recebidoMesCount} cobrança(s)</p>
+          <div className="card-lilac p-5">
+            <p className="text-sm font-bold text-plum-700">Recebido neste mês</p>
+            <p className="mt-1 font-mono text-3xl font-bold tracking-tight text-plum-800">{formatBRL(dash.recebidoMesCents)}</p>
+            <p className="mt-1 text-sm font-medium text-plum-700/80">{dash.recebidoMesCount} cobrança(s)</p>
           </div>
         </div>
       )}
 
-      <h2 className="mt-8 text-lg font-bold">Cobranças</h2>
-      <div className="mt-3 overflow-x-auto rounded-2xl border border-slate-700">
+      <h2 className="mt-10 font-display text-xl font-black text-ink">Cobranças</h2>
+      <div className="card mt-3 overflow-x-auto rounded-3xl!">
         <table className="w-full min-w-[640px] text-left text-sm">
-          <thead className="bg-[#12233d] text-slate-400">
+          <thead className="bg-lilac text-plum-800">
             <tr>
-              <th className="px-4 py-3">Descrição</th>
-              <th className="px-4 py-3">Vencimento</th>
-              <th className="px-4 py-3">Valor</th>
-              <th className="px-4 py-3">Status</th>
-              <th className="px-4 py-3">Ações</th>
+              <th className="px-4 py-3 font-display font-extrabold">Descrição</th>
+              <th className="px-4 py-3 font-display font-extrabold">Vencimento</th>
+              <th className="px-4 py-3 font-display font-extrabold">Valor</th>
+              <th className="px-4 py-3 font-display font-extrabold">Status</th>
+              <th className="px-4 py-3 font-display font-extrabold">Ações</th>
             </tr>
           </thead>
           <tbody>
             {cobrancas.map((c) => (
-              <tr key={c.id} className="border-t border-slate-800">
-                <td className="px-4 py-3">{c.descricao}</td>
-                <td className="px-4 py-3">{formatDate(c.vencimento)}</td>
-                <td className="px-4 py-3 font-semibold">{formatBRL(c.amountCents)}</td>
+              <tr key={c.id} className="border-t border-plum-100">
+                <td className="px-4 py-3 font-semibold text-ink">{c.descricao}</td>
+                <td className="px-4 py-3 text-muted">{formatDate(c.vencimento)}</td>
+                <td className="px-4 py-3 font-mono font-bold text-plum-800">{formatBRL(c.amountCents)}</td>
                 <td className="px-4 py-3">
-                  <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${STATUS_STYLE[c.status]}`}>
+                  <span className={STATUS_STYLE[c.status]}>
                     {statusLabel(c.status)}
                   </span>
                 </td>
                 <td className="px-4 py-3">
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     {(c.status === 'aguardando_confirmacao' || c.status === 'a_receber' || c.status === 'atrasada') && (
                       <button
                         onClick={() => void confirm(c.id)}
-                        className="rounded-lg bg-[#00d4b8] px-3 py-1.5 text-xs font-bold text-[#0a1628] hover:brightness-110"
+                        className="btn btn-coral px-3! py-1.5! text-xs!"
                       >
                         Confirmar recebimento
                       </button>
@@ -129,14 +127,14 @@ export default function DashboardPage() {
                       href={`/p/${c.portalToken}`}
                       target="_blank"
                       rel="noreferrer"
-                      className="rounded-lg border border-slate-600 px-3 py-1.5 text-xs font-semibold hover:border-[#00d4b8]"
+                      className="btn btn-outline px-3! py-1.5! text-xs!"
                     >
                       Portal
                     </a>
                     {c.status !== 'recebida' && c.status !== 'cancelada' && (
                       <button
                         onClick={() => void cancel(c.id)}
-                        className="rounded-lg border border-red-500/50 px-3 py-1.5 text-xs font-semibold text-red-300 hover:bg-red-500/10"
+                        className="btn btn-ghost-danger px-3! py-1.5! text-xs!"
                       >
                         Cancelar
                       </button>
@@ -147,7 +145,7 @@ export default function DashboardPage() {
             ))}
             {cobrancas.length === 0 && (
               <tr>
-                <td colSpan={5} className="px-4 py-8 text-center text-slate-400">
+                <td colSpan={5} className="px-4 py-10 text-center font-medium text-muted">
                   Nenhuma cobrança ainda. Crie a primeira em “Nova cobrança”.
                 </td>
               </tr>

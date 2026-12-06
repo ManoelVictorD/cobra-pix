@@ -20,42 +20,48 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center px-4">
-      <form onSubmit={submit} className="w-full max-w-sm rounded-2xl border border-teal-500/30 bg-[#12233d] p-8 shadow-xl">
-        <h1 className="text-2xl font-extrabold tracking-tight">
-          cobra<span className="text-[#00d4b8]">-pix</span>
-        </h1>
-        <p className="mt-1 text-sm text-slate-400">Painel do dono — entre com o e-mail e a senha de admin.</p>
-        <label className="mt-6 block text-sm font-medium">
-          E-mail
-          <input
-            type="email"
-            required
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            className="mt-1 w-full rounded-lg border border-slate-600 bg-[#0a1628] px-3 py-2 outline-none focus:border-[#00d4b8]"
-            placeholder="admin@cobra-pix.local"
-          />
-        </label>
-        <label className="mt-4 block text-sm font-medium">
-          Senha
-          <input
-            type="password"
-            required
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className="mt-1 w-full rounded-lg border border-slate-600 bg-[#0a1628] px-3 py-2 outline-none focus:border-[#00d4b8]"
-            placeholder="••••••••"
-          />
-        </label>
-        {error && <p className="mt-4 rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-300">{error}</p>}
-        <button
-          type="submit"
-          className="mt-6 w-full rounded-lg bg-[#00d4b8] px-4 py-2.5 font-bold text-[#0a1628] hover:brightness-110"
-        >
-          Entrar
-        </button>
-      </form>
+    <div className="flex min-h-screen items-center justify-center px-4 py-8">
+      <div className="w-full max-w-sm">
+        <form onSubmit={submit} className="card overflow-hidden rounded-[2rem]!">
+          <div className="h-2 bg-gradient-to-r from-plum-800 via-plum-600 to-coral" aria-hidden="true" />
+          <div className="p-8">
+            <p className="eyebrow">Para MEI e pequenos negócios</p>
+            <h1 className="mt-2 font-display text-3xl font-black tracking-tight text-ink">
+              cobra<span className="text-coral-deep">-pix</span>
+            </h1>
+            <p className="mt-1 text-sm font-medium text-muted">Painel do dono — entre com o e-mail e a senha de admin.</p>
+            <label className="field-label mt-6">
+              E-mail
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="input-field"
+                placeholder="admin@cobra-pix.local"
+              />
+            </label>
+            <label className="field-label mt-4">
+              Senha
+              <input
+                type="password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="input-field"
+                placeholder="••••••••"
+              />
+            </label>
+            {error && <p className="notice-error mt-4">{error}</p>}
+            <button type="submit" className="btn btn-coral mt-6 w-full py-3! text-base!">
+              Entrar no balcão
+            </button>
+            <p className="mt-4 text-center text-xs font-medium text-muted">
+              Cobrança sem constrangimento: o lembrete vai sozinho, você só confirma o recebimento.
+            </p>
+          </div>
+        </form>
+      </div>
     </div>
   );
 }

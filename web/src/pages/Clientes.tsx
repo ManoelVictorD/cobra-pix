@@ -1,6 +1,13 @@
 import { useEffect, useState } from 'react';
 import { api, type Cliente } from '../lib/api';
 
+function initials(nome: string) {
+  const parts = nome.trim().split(/\s+/).filter(Boolean);
+  const first = parts[0]?.[0] ?? '?';
+  const last = parts.length > 1 ? parts[parts.length - 1]?.[0] ?? '' : '';
+  return (first + last).toUpperCase();
+}
+
 export default function ClientesPage() {
   const [clientes, setClientes] = useState<Cliente[]>([]);
   const [nome, setNome] = useState('');
@@ -38,53 +45,66 @@ export default function ClientesPage() {
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-8">
-      <h1 className="text-2xl font-extrabold">Clientes</h1>
-      <p className="text-sm text-slate-400">Nome + WhatsApp de quem paga. A exclusão apaga as cobranças associadas.</p>
+      <p className="eyebrow">Quem paga você</p>
+      <h1 className="mt-1 font-display text-3xl font-black text-ink">Clientes</h1>
+      <p className="mt-1 text-sm font-medium text-muted">Nome + WhatsApp de quem paga. A exclusão apaga as cobranças associadas.</p>
 
-      <form onSubmit={submit} className="mt-6 rounded-2xl border border-slate-700 bg-[#12233d] p-5">
+      <form onSubmit={submit} className="card mt-6 p-5 sm:p-6">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <label className="text-sm font-medium">
+          <label className="field-label">
             Nome
             <input required value={nome} onChange={(e) => setNome(e.target.value)} placeholder="João Silva"
-              className="mt-1 w-full rounded-lg border border-slate-600 bg-[#0a1628] px-3 py-2 outline-none focus:border-[#00d4b8]" />
+              className="input-field" />
           </label>
-          <label className="text-sm font-medium">
+          <label className="field-label">
             WhatsApp
             <input required value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} placeholder="31999999999"
-              className="mt-1 w-full rounded-lg border border-slate-600 bg-[#0a1628] px-3 py-2 outline-none focus:border-[#00d4b8]" />
+              className="input-field font-mono" />
           </label>
-          <label className="text-sm font-medium">
+          <label className="field-label">
             E-mail (opcional)
             <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="joao@email.com"
-              className="mt-1 w-full rounded-lg border border-slate-600 bg-[#0a1628] px-3 py-2 outline-none focus:border-[#00d4b8]" />
+              className="input-field" />
           </label>
         </div>
-        {error && <p className="mt-4 rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-300">{error}</p>}
-        <button type="submit" className="mt-4 rounded-lg bg-[#00d4b8] px-4 py-2 font-bold text-[#0a1628] hover:brightness-110">
+        {error && <p className="notice-error mt-4">{error}</p>}
+        <button type="submit" className="btn btn-plum mt-5">
           Adicionar cliente
         </button>
       </form>
 
-      <div className="mt-6 overflow-x-auto rounded-2xl border border-slate-700">
+      <div className="card mt-6 overflow-x-auto rounded-3xl!">
         <table className="w-full text-left text-sm">
-          <thead className="bg-[#12233d] text-slate-400">
-            <tr><th className="px-4 py-3">Nome</th><th className="px-4 py-3">WhatsApp</th><th className="px-4 py-3">E-mail</th><th className="px-4 py-3"></th></tr>
+          <thead className="bg-lilac text-plum-800">
+            <tr>
+              <th className="px-4 py-3 font-display font-extrabold">Nome</th>
+              <th className="px-4 py-3 font-display font-extrabold">WhatsApp</th>
+              <th className="px-4 py-3 font-display font-extrabold">E-mail</th>
+              <th className="px-4 py-3"></th>
+            </tr>
           </thead>
           <tbody>
             {clientes.map((c) => (
-              <tr key={c.id} className="border-t border-slate-800">
-                <td className="px-4 py-3 font-semibold">{c.nome}</td>
-                <td className="px-4 py-3">{c.whatsapp}</td>
-                <td className="px-4 py-3 text-slate-400">{c.email ?? '—'}</td>
+              <tr key={c.id} className="border-t border-plum-100">
+                <td className="px-4 py-3">
+                  <span className="flex items-center gap-3">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-lilac font-display text-xs font-black text-plum-800" aria-hidden="true">
+                      {initials(c.nome)}
+                    </span>
+                    <span className="font-bold text-ink">{c.nome}</span>
+                  </span>
+                </td>
+                <td className="px-4 py-3 font-mono text-sm text-plum-800">{c.whatsapp}</td>
+                <td className="px-4 py-3 text-muted">{c.email ?? '—'}</td>
                 <td className="px-4 py-3 text-right">
-                  <button onClick={() => void remove(c.id, c.nome)} className="text-sm font-semibold text-red-300 hover:underline">
+                  <button onClick={() => void remove(c.id, c.nome)} className="text-sm font-bold text-coral-ink hover:underline">
                     Excluir
                   </button>
                 </td>
               </tr>
             ))}
             {clientes.length === 0 && (
-              <tr><td colSpan={4} className="px-4 py-8 text-center text-slate-400">Nenhum cliente ainda.</td></tr>
+              <tr><td colSpan={4} className="px-4 py-10 text-center font-medium text-muted">Nenhum cliente ainda.</td></tr>
             )}
           </tbody>
         </table>

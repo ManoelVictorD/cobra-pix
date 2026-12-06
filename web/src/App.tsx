@@ -19,14 +19,17 @@ function Layout() {
   }
 
   const linkCls = ({ isActive }: { isActive: boolean }) =>
-    `rounded-lg px-3 py-2 text-sm font-semibold ${isActive ? 'bg-[#00d4b8]/15 text-[#00d4b8]' : 'text-slate-300 hover:text-white'}`;
+    `rounded-full px-3.5 py-2 font-display text-sm font-extrabold transition-colors ${isActive ? 'bg-plum-100 text-plum-800' : 'text-muted hover:bg-lilac hover:text-plum-800'}`;
 
   return (
     <div className="min-h-screen">
-      <header className="border-b border-slate-800 bg-[#0a1628]/90">
+      <header className="border-b-2 border-plum-100 bg-white/90 backdrop-blur">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-4 px-4 py-3">
-          <Link to="/" className="text-lg font-extrabold tracking-tight">
-            cobra<span className="text-[#00d4b8]">-pix</span>
+          <Link to="/" className="font-display text-xl font-black tracking-tight text-ink">
+            cobra<span className="text-coral-deep">-pix</span>
+            <span className="ml-2 hidden rounded-full bg-lilac px-2.5 py-1 align-middle text-[11px] font-extrabold tracking-wide text-plum-800 sm:inline-block">
+              balcão do MEI
+            </span>
           </Link>
           <nav className="flex gap-1">
             <NavLink to="/" end className={linkCls}>Painel</NavLink>
@@ -34,8 +37,8 @@ function Layout() {
             <NavLink to="/cobrancas/nova" className={linkCls}>Nova cobrança</NavLink>
           </nav>
           <div className="ml-auto flex items-center gap-3">
-            <span className="hidden text-sm text-slate-400 sm:inline">{email}</span>
-            <button onClick={() => void logout()} className="rounded-lg border border-slate-600 px-3 py-1.5 text-sm font-semibold hover:border-red-400 hover:text-red-300">
+            <span className="hidden text-sm font-medium text-muted sm:inline">{email}</span>
+            <button onClick={() => void logout()} className="btn btn-ghost-danger px-3! py-1.5! text-sm!">
               Sair
             </button>
           </div>
@@ -44,7 +47,7 @@ function Layout() {
       <main>
         <Outlet />
       </main>
-      <footer className="border-t border-slate-800 py-4 text-center text-xs text-slate-500">
+      <footer className="border-t border-plum-200/70 py-5 text-center text-xs font-medium text-muted">
         cobra-pix v1 — confirmação de pagamento manual. Sem PSP, sem mensalidade, auto-hospedado.
       </footer>
     </div>

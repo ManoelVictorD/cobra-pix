@@ -2,6 +2,13 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, formatBRL, type Cliente } from '../lib/api';
 
+const REGUA = [
+  { quando: '3 dias antes', oQue: 'Um lembrete gentil, para ninguém ser pego de surpresa.' },
+  { quando: 'No vencimento', oQue: 'O lembrete do dia, com o link de pagamento.' },
+  { quando: '3 dias de atraso', oQue: 'Um toque educado, sem constrangimento.' },
+  { quando: '7 dias de atraso', oQue: 'O último lembrete — firme, mas sempre respeitoso.', ultimo: true },
+];
+
 export default function NovaCobrancaPage() {
   const [clientes, setClientes] = useState<Cliente[]>([]);
   const [clienteId, setClienteId] = useState('');
@@ -39,43 +46,43 @@ export default function NovaCobrancaPage() {
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-8">
-      <h1 className="text-2xl font-extrabold">Nova cobrança</h1>
-      <p className="text-sm text-slate-400">
-        O QR Pix é gerado na hora e a régua de lembretes no WhatsApp é agendada automaticamente
-        (3 dias antes, no vencimento, 3 e 7 dias de atraso).
+      <p className="eyebrow">Cobrar sem constranger</p>
+      <h1 className="mt-1 font-display text-3xl font-black text-ink">Nova cobrança</h1>
+      <p className="mt-1 text-sm font-medium text-muted">
+        O QR Pix é gerado na hora e a régua de lembretes no WhatsApp é agendada automaticamente.
       </p>
 
-      <form onSubmit={submit} className="mt-6 rounded-2xl border border-slate-700 bg-[#12233d] p-6">
-        <label className="block text-sm font-medium">
+      <form onSubmit={submit} className="card mt-6 p-6">
+        <label className="field-label">
           Cliente
           <select required value={clienteId} onChange={(e) => setClienteId(e.target.value)}
-            className="mt-1 w-full rounded-lg border border-slate-600 bg-[#0a1628] px-3 py-2 outline-none focus:border-[#00d4b8]">
+            className="input-field">
             <option value="">Selecione…</option>
             {clientes.map((c) => (
               <option key={c.id} value={c.id}>{c.nome} — {c.whatsapp}</option>
             ))}
           </select>
         </label>
-        <label className="mt-4 block text-sm font-medium">
+        <label className="field-label mt-4">
           Descrição
           <input required value={descricao} onChange={(e) => setDescricao(e.target.value)} placeholder="Mensalidade dezembro"
-            className="mt-1 w-full rounded-lg border border-slate-600 bg-[#0a1628] px-3 py-2 outline-none focus:border-[#00d4b8]" />
+            className="input-field" />
         </label>
         <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <label className="text-sm font-medium">
+          <label className="field-label">
             Valor (R$)
             <input required value={valor} onChange={(e) => setValor(e.target.value)} placeholder="99,90"
-              className="mt-1 w-full rounded-lg border border-slate-600 bg-[#0a1628] px-3 py-2 outline-none focus:border-[#00d4b8]" />
+              className="input-field font-mono" />
           </label>
-          <label className="text-sm font-medium">
+          <label className="field-label">
             Vencimento
             <input type="date" required value={vencimento} onChange={(e) => setVencimento(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-600 bg-[#0a1628] px-3 py-2 outline-none focus:border-[#00d4b8]" />
+              className="input-field" />
           </label>
-          <label className="text-sm font-medium">
+          <label className="field-label">
             Frequência
             <select value={frequencia} onChange={(e) => setFrequencia(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-600 bg-[#0a1628] px-3 py-2 outline-none focus:border-[#00d4b8]">
+              className="input-field">
               <option value="avulsa">Avulsa</option>
               <option value="semanal">Semanal</option>
               <option value="mensal">Mensal</option>
@@ -83,13 +90,31 @@ export default function NovaCobrancaPage() {
           </label>
         </div>
         {valor && Number.isFinite(valorCentavos()) && valorCentavos() > 0 && (
-          <p className="mt-3 text-sm text-[#00d4b8]">Valor: {formatBRL(valorCentavos())} {frequencia !== 'avulsa' ? `• repete ${frequencia === 'mensal' ? 'todo mês' : 'toda semana'} após a confirmação` : ''}</p>
+          <p className="mt-4 rounded-xl bg-lilac px-3 py-2 text-sm font-bold text-plum-800">
+            Valor: <span className="font-mono">{formatBRL(valorCentavos())}</span>
+            {frequencia !== 'avulsa' ? ` • repete ${frequencia === 'mensal' ? 'todo mês' : 'toda semana'} após a confirmação` : ''}
+          </p>
         )}
-        {error && <p className="mt-4 rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-300">{error}</p>}
-        <button type="submit" className="mt-6 w-full rounded-lg bg-[#00d4b8] px-4 py-2.5 font-bold text-[#0a1628] hover:brightness-110">
+        {error && <p className="notice-error mt-4">{error}</p>}
+        <button type="submit" className="btn btn-coral mt-6 w-full py-3! text-base!">
           Criar cobrança e agendar lembretes
         </button>
       </form>
+
+      <section className="card-lilac mt-6 p-6" aria-label="Régua de lembretes no WhatsApp">
+        <h2 className="font-display text-lg font-black text-ink">A régua de lembretes</h2>
+        <p className="mt-1 text-sm font-medium text-plum-700/90">
+          Quatro toques automáticos no WhatsApp — você não precisa lembrar de cobrar ninguém.
+        </p>
+        <ol className="timeline mt-5">
+          {REGUA.map((passo) => (
+            <li key={passo.quando} className={passo.ultimo ? 'timeline-coral' : undefined}>
+              <p className="font-display text-sm font-extrabold text-ink">{passo.quando}</p>
+              <p className="text-sm font-medium text-plum-700/90">{passo.oQue}</p>
+            </li>
+          ))}
+        </ol>
+      </section>
     </div>
   );
 }
