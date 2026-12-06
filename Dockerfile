@@ -31,7 +31,8 @@ WORKDIR /app
 RUN groupadd -r cobra && useradd -r -g cobra cobra \
   && mkdir -p /app/data && chown -R cobra:cobra /app \
   && apt-get update && apt-get upgrade -y && apt-get clean \
-  && rm -rf /var/lib/apt/lists/*
+  && rm -rf /var/lib/apt/lists/* \
+  && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 COPY --from=server-build --chown=cobra:cobra /app/package.json ./
 COPY --from=server-build --chown=cobra:cobra /app/node_modules ./node_modules
 COPY --from=server-build --chown=cobra:cobra /app/dist ./dist

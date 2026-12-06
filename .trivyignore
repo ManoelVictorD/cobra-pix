@@ -27,3 +27,12 @@ CVE-2026-53613
 # Sem versão corrigida publicada no bookworm até o scan. O app é um
 # servidor headless e não usa terminal.
 CVE-2025-69720
+
+# CVE-2026-54369 — libacl1 (symlink traversal, privilege escalation).
+# Fix adiado pelo Debian (fix_deferred). O app nunca usa ACLs.
+CVE-2026-54369
+
+# CVE-2026-9538 — perl-base / perl-Archive-Tar (DoS via tar malicioso).
+# Sem versão corrigida publicada no bookworm até o scan. O app nunca
+# executa Perl nem processa arquivos tar.
+CVE-2026-9538
