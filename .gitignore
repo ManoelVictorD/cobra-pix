@@ -1,0 +1,26 @@
+# Dependências e build
+node_modules/
+dist/
+web/node_modules/
+web/dist/
+
+# Ambiente e segredos — NUNCA commitar
+.env
+.env.local
+.env.*.local
+data/
+*.pem
+*.key
+
+# Logs e SO
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Editor
+.vscode/
+.idea/
+
+# Testes
+coverage/

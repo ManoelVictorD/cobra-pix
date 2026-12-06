@@ -1,0 +1,66 @@
+/**
+ * Boot do cobra-pix: carrega config, roda migrações, sobe o servidor e
+ * agenda a régua (diário 08:00 BRT + reprocessamento de atrasados na subida).
+ */
+import 'dotenv/config';
+import cron from 'node-cron';
+import { Pool } from 'pg';
+import { loadConfig } from './config.js';
+import { buildApp } from './server.js';
+import { PostgresStore, runMigrations } from './db.js';
+import { createProvider } from './services/whatsapp/provider.js';
+import { runReminderSweep } from './jobs/reminderJob.js';
+import { hashPassword } from './auth.js';
+
+async function main(): Promise<void> {
+  const config = loadConfig();
+
+  // Senha de admin efêmera em desenvolvimento (sem hash no .env): gera uma,
+  // imprime UMA vez no log e segue. Em produção o boot falha sem o hash.
+  let adminHash = config.adminPasswordHash;
+  if (!adminHash) {
+    const ephemeral = Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 10);
+    adminHash = await hashPassword(ephemeral);
+    console.log(
+      `\n[cobra-pix] ADMIN_PASSWORD_HASH ausente (dev): senha efêmera do admin (${config.adminEmail}): ${ephemeral}\n` +
+        'Defina ADMIN_PASSWORD_HASH com `npm run hash-password` para uma senha fixa.\n',
+    );
+  }
+  const effectiveConfig = { ...config, adminPasswordHash: adminHash };
+
+  const pool = new Pool({ connectionString: effectiveConfig.databaseUrl });
+  await runMigrations(pool);
+  const store = new PostgresStore(pool);
+  const whatsapp = createProvider(effectiveConfig.whatsappProvider, {
+    cloudToken: effectiveConfig.whatsappCloudToken,
+    phoneNumberId: effectiveConfig.whatsappPhoneNumberId,
+    baileysAuthDir: effectiveConfig.baileysAuthDir,
+  });
+
+  const app = await buildApp({ config: effectiveConfig, store, whatsapp });
+
+  // Régua: todo dia 08:00 BRT + reprocessamento na subida (catch-up).
+  let sweeping = false;
+  const sweep = async (label: string) => {
+    if (sweeping) return;
+    sweeping = true;
+    try {
+      const result = await runReminderSweep(store, whatsapp, new Date(), effectiveConfig.publicPortalUrl);
+      console.log(`[régua:${label}] devidos=${result.due} enviados=${result.sent} falhas=${result.failed} pulados=${result.skipped}`);
+    } catch (err) {
+      console.error('[régua] erro no sweep:', err instanceof Error ? err.message : err);
+    } finally {
+      sweeping = false;
+    }
+  };
+  cron.schedule('0 8 * * *', () => void sweep('08:00'), { timezone: 'America/Sao_Paulo' });
+  await sweep('boot');
+
+  await app.listen({ port: effectiveConfig.port, host: '0.0.0.0' });
+  console.log(`[cobra-pix] ouvindo em http://localhost:${effectiveConfig.port} (WhatsApp: ${whatsapp.kind})`);
+}
+
+main().catch((err) => {
+  console.error('[cobra-pix] falha ao subir:', err instanceof Error ? err.message : err);
+  process.exit(1);
+});

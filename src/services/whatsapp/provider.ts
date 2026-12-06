@@ -1,0 +1,140 @@
+/**
+ * Provedor WhatsApp — abstração obrigatória.
+ *
+ * A v1 usa a API não oficial (Baileys). A troca para a API oficial da Meta
+ * (Cloud API) é só mudar WHATSAPP_PROVIDER=cloud — ver docs/whatsapp-evolucao.md.
+ *
+ * Risco de banimento (API não oficial): mitigações na v1 — número DEDICADO,
+ * volume baixo e humano (só os 4 lembretes da régua), intervalo entre
+ * mensagens, nenhuma mensagem fora da régua.
+ */
+
+export interface WhatsAppProvider {
+  readonly kind: string;
+  send(to: string, text: string): Promise<void>;
+}
+
+/** Normaliza o WhatsApp para E.164 brasileiro: só dígitos, com DDI 55. */
+export function normalizePhone(raw: string): string {
+  const digits = raw.replace(/\D/g, '');
+  if (digits.length < 10 || digits.length > 13) {
+    throw new Error('WhatsApp inválido: esperado DDD + número (ex.: 31999999999)');
+  }
+  return digits.startsWith('55') ? digits : `55${digits}`;
+}
+
+export interface ProviderOptions {
+  cloudToken?: string;
+  phoneNumberId?: string;
+  baileysAuthDir?: string;
+}
+
+/** Baileys — API não oficial do WhatsApp. Import dinâmico: quem não usa Baileys não paga o custo. */
+export class BaileysProvider implements WhatsAppProvider {
+  readonly kind = 'baileys';
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private sock: any = null;
+  private connecting: Promise<void> | null = null;
+
+  constructor(private authDir: string) {}
+
+  private async connect(): Promise<void> {
+    if (this.sock) return;
+    if (!this.connecting) {
+      this.connecting = (async () => {
+        // Baileys 6.7.24 pinado — nunca `latest` (7.x é RC com breaking changes).
+        const baileys = await import('@whiskeysockets/baileys');
+        const { useMultiFileAuthState } = baileys;
+        const { state, saveCreds } = await useMultiFileAuthState(this.authDir);
+        const sock = baileys.default({
+          auth: state,
+          printQRInTerminal: true,
+          browser: ['cobra-pix', 'Chrome', '1.0.0'],
+        });
+        sock.ev.on('creds.update', saveCreds);
+        sock.ev.on('connection.update', (update: { connection?: string; lastDisconnect?: { error?: Error } }) => {
+          if (update.connection === 'open') {
+            // Conexão pronta; sessão persistida em BAILEYS_AUTH_DIR (volume Docker).
+          } else if (update.connection === 'close') {
+            this.sock = null;
+            this.connecting = null;
+          }
+        });
+        this.sock = sock;
+      })();
+    }
+    await this.connecting;
+  }
+
+  async send(to: string, text: string): Promise<void> {
+    await this.connect();
+    const jid = `${normalizePhone(to)}@s.whatsapp.net`;
+    // Aguarda a conexão abrir (até 30 s) antes de enviar.
+    const started = Date.now();
+    while (!this.sock?.user && Date.now() - started < 30_000) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    if (!this.sock?.user) {
+      throw new Error('WhatsApp não conectado: escaneie o QR no log do servidor para parear');
+    }
+    await this.sock.sendMessage(jid, { text });
+  }
+}
+
+/** Cloud API oficial da Meta — esqueleto funcional da evolução (v2). */
+export class CloudApiProvider implements WhatsAppProvider {
+  readonly kind = 'cloud';
+
+  constructor(private token: string, private phoneNumberId: string) {
+    if (!token || !phoneNumberId) {
+      throw new Error(
+        'Cloud API não configurada: defina WHATSAPP_CLOUD_TOKEN e WHATSAPP_PHONE_NUMBER_ID (ver docs/whatsapp-evolucao.md)',
+      );
+    }
+  }
+
+  async send(to: string, text: string): Promise<void> {
+    const res = await fetch(
+      `https://graph.facebook.com/v21.0/${this.phoneNumberId}/messages`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${this.token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          messaging_product: 'whatsapp',
+          to: normalizePhone(to),
+          type: 'text',
+          text: { body: text },
+        }),
+      },
+    );
+    if (!res.ok) {
+      const detail = await res.text();
+      throw new Error(`Cloud API falhou (HTTP ${res.status}): ${detail.slice(0, 200)}`);
+    }
+  }
+}
+
+/** Provedor de desenvolvimento — só escreve no log, nunca envia. */
+export class LogProvider implements WhatsAppProvider {
+  readonly kind = 'log';
+  async send(to: string, text: string): Promise<void> {
+    // Intencional: em desenvolvimento a mensagem vai para o log, sem envio.
+    console.log(`[whatsapp:log] para=${to}\n${text}`);
+  }
+}
+
+export function createProvider(kind: string, options: ProviderOptions): WhatsAppProvider {
+  switch (kind) {
+    case 'baileys':
+      return new BaileysProvider(options.baileysAuthDir ?? './data/baileys-auth');
+    case 'cloud':
+      return new CloudApiProvider(options.cloudToken ?? '', options.phoneNumberId ?? '');
+    case 'log':
+      return new LogProvider();
+    default:
+      throw new Error(`WHATSAPP_PROVIDER desconhecido: ${kind}`);
+  }
+}

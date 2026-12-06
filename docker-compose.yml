@@ -1,0 +1,46 @@
+services:
+  app:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgres://cobra:cobra@db:5432/cobra
+      PUBLIC_PORTAL_URL: http://localhost:3000
+      ADMIN_EMAIL: admin@cobra-pix.local
+      # ADMIN_PASSWORD_HASH vazio em dev: o servidor gera uma senha efêmera e
+      # imprime no log na primeira subida. Para senha fixa, gere com:
+      #   npm run hash-password
+      ADMIN_PASSWORD_HASH: ""
+      # Chave Pix do MEI (obrigatória para criar cobranças):
+      PIX_KEY: ""
+      PIX_RECEIVER_NAME: ""
+      PIX_CITY: ""
+      # log = só escreve a mensagem no console (dev). Produção: baileys.
+      WHATSAPP_PROVIDER: log
+      BAILEYS_AUTH_DIR: /app/data/baileys-auth
+    volumes:
+      # Sessão do WhatsApp vive em volume Docker — NUNCA no repositório.
+      - baileys-auth:/app/data/baileys-auth
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: cobra
+      POSTGRES_PASSWORD: cobra
+      POSTGRES_DB: cobra
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cobra -d cobra"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  pgdata:
+  baileys-auth:
