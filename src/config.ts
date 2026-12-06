@@ -2,7 +2,8 @@
  * Configuração por variáveis de ambiente. Falha fechada quando falta
  * configuração obrigatória em produção (NODE_ENV=production).
  * Em desenvolvimento, a senha de admin ausente gera uma senha efêmera
- * impressa UMA vez no log — nunca há senha padrão fixa.
+ * gravada em ./data/admin-ephemeral-password.txt (modo 0600) — nunca há
+ * senha padrão fixa e a senha nunca vai para o log.
  */
 
 export type WhatsappProviderKind = 'baileys' | 'cloud' | 'log';

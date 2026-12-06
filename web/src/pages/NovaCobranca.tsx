@@ -17,6 +17,7 @@ export default function NovaCobrancaPage() {
   const [vencimento, setVencimento] = useState(new Date().toISOString().slice(0, 10));
   const [frequencia, setFrequencia] = useState('mensal');
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -30,17 +31,21 @@ export default function NovaCobrancaPage() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (submitting) return;
     setError('');
     const cents = valorCentavos();
     if (!Number.isFinite(cents) || cents <= 0) {
       setError('Informe um valor válido, ex.: 99,90');
       return;
     }
+    setSubmitting(true);
     try {
       await api.createCobranca({ clienteId, descricao, amountCents: cents, vencimento, frequencia });
       navigate('/');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao criar cobrança');
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -96,8 +101,8 @@ export default function NovaCobrancaPage() {
           </p>
         )}
         {error && <p className="notice-error mt-4">{error}</p>}
-        <button type="submit" className="btn btn-coral mt-6 w-full py-3! text-base!">
-          Criar cobrança e agendar lembretes
+        <button type="submit" disabled={submitting} className="btn btn-coral mt-6 w-full py-3! text-base!">
+          {submitting ? 'Criando cobrança…' : 'Criar cobrança e agendar lembretes'}
         </button>
       </form>
 

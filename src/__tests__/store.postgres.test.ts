@@ -17,7 +17,7 @@ describe.skipIf(!enabled)('PostgresStore (integração)', () => {
 
   beforeAll(async () => {
     pool = new Pool({ connectionString: DATABASE_URL });
-    await pool.query('DROP TABLE IF EXISTS eventos, lembretes, cobrancas, clientes, tenants CASCADE');
+    await pool.query('DROP TABLE IF EXISTS idempotency_keys, eventos, lembretes, cobrancas, clientes, tenants CASCADE');
     await runMigrations(pool);
     store = new PostgresStore(pool);
   });
@@ -28,9 +28,42 @@ describe.skipIf(!enabled)('PostgresStore (integração)', () => {
 
   it('migrações sobem e as tabelas existem', async () => {
     const { rows } = await pool.query(
-      `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('clientes', 'cobrancas', 'lembretes', 'eventos')`,
+      `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('clientes', 'cobrancas', 'lembretes', 'eventos', 'idempotency_keys')`,
     );
-    expect(rows.map((r) => r.table_name).sort()).toEqual(['clientes', 'cobrancas', 'eventos', 'lembretes']);
+    expect(rows.map((r) => r.table_name).sort()).toEqual(['clientes', 'cobrancas', 'eventos', 'idempotency_keys', 'lembretes']);
+  });
+
+  it('idempotência: mesma chave devolve a cobrança original (Postgres)', async () => {
+    const cliente = await store.createCliente({ nome: 'Idem PG', whatsapp: '31977777777' });
+    const cobranca = await store.createCobranca({
+      clienteId: cliente.id,
+      descricao: 'Teste idempotência',
+      amountCents: 1000,
+      vencimento: '2026-12-06',
+      frequencia: 'avulsa',
+      status: 'a_receber',
+      brcode: '000201010212...',
+      portalToken: 'token-idem-1234567890abcdef',
+    });
+    await store.saveIdempotencyResponse('chave-pg-1', cobranca);
+    const replay = await store.getIdempotencyResponse('chave-pg-1');
+    expect(replay?.id).toBe(cobranca.id);
+    expect(replay?.descricao).toBe('Teste idempotência');
+    // Segunda gravação com outra cobrança não sobrescreve a original.
+    const outra = await store.createCobranca({
+      clienteId: cliente.id,
+      descricao: 'Outra cobrança',
+      amountCents: 2000,
+      vencimento: '2026-12-06',
+      frequencia: 'avulsa',
+      status: 'a_receber',
+      brcode: '000201010212...',
+      portalToken: 'token-idem-abcdef1234567890',
+    });
+    await store.saveIdempotencyResponse('chave-pg-1', outra);
+    const replay2 = await store.getIdempotencyResponse('chave-pg-1');
+    expect(replay2?.id).toBe(cobranca.id);
+    expect(await store.getIdempotencyResponse('chave-inexistente')).toBeNull();
   });
 
   it('cobrança -> lembretes agendados (4) -> cron encontra os devidos', async () => {

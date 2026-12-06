@@ -20,6 +20,7 @@
  * assinatura HMAC a verificar; a v2 com PSP deve exigir webhook assinado.
  */
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
+import { randomBytes } from 'node:crypto';
 import fastifyHelmet from '@fastify/helmet';
 import fastifyStatic from '@fastify/static';
 import { existsSync } from 'node:fs';
@@ -69,6 +70,25 @@ function parseUuidParam(reply: FastifyReply, value: string): string | null {
     return null;
   }
   return result.data;
+}
+
+/**
+ * Chave de idempotência (A22): `Idempotency-Key` opcional em POST /v1/cobrancas.
+ * Formato: 1–128 caracteres [A-Za-z0-9_-]. Chave repetida devolve a cobrança
+ * original (201) sem criar outra. Sem a chave, o comportamento é o atual
+ * (cada POST cria uma cobrança). Corrida simultânea com a mesma chave pode
+ * criar duplicata (check-then-store sem transação) — o caso real (duplo
+ * clique / retry de rede, sequencial) está coberto; o painel também trava
+ * o botão durante o envio.
+ */
+function parseIdempotencyKey(request: FastifyRequest, reply: FastifyReply): string | undefined | null {
+  const raw = request.headers['idempotency-key'];
+  if (raw === undefined) return undefined;
+  if (Array.isArray(raw) || !/^[A-Za-z0-9_-]{1,128}$/.test(raw)) {
+    reply.code(400).send({ error: 'Idempotency-Key inválida (use 1–128 caracteres: letras, números, - e _)' });
+    return null;
+  }
+  return raw;
 }
 
 /** Valida o token do portal (32 hex); responde 404 e retorna null se inválido (sem vazar existência). */
@@ -251,12 +271,18 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   }
 
   app.post('/v1/cobrancas', async (request, reply) => {
+    const idemKey = parseIdempotencyKey(request, reply);
+    if (idemKey === null) return;
+    if (idemKey) {
+      const replay = await store.getIdempotencyResponse(idemKey);
+      if (replay) return reply.code(201).send(replay);
+    }
     const parsed = parseBody(cobrancaSchema, request.body);
     if (!parsed.ok) return badRequest(reply, parsed.error);
     if (!assertPixConfigured(reply)) return;
     const cliente = await store.getCliente(parsed.data.clienteId);
     if (!cliente) return reply.code(404).send({ error: 'Cliente não encontrado' });
-    const txid = chargeTxid(`${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+    const txid = chargeTxid(`${Date.now()}-${randomBytes(4).toString('hex')}`);
     const cobranca = await store.createCobranca({
       clienteId: parsed.data.clienteId,
       descricao: parsed.data.descricao,
@@ -279,6 +305,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       amountCents: cobranca.amountCents,
       vencimento: cobranca.vencimento,
     });
+    if (idemKey) await store.saveIdempotencyResponse(idemKey, cobranca);
     return reply.code(201).send(cobranca);
   });
 

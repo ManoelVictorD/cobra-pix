@@ -95,6 +95,9 @@ export interface Store {
   getCobrancaByToken(token: string): Promise<Cobranca | null>;
   listCobrancas(filter?: { status?: ChargeStatus; clienteId?: string; mes?: string }): Promise<Cobranca[]>;
   updateCobranca(id: string, patch: Partial<Pick<Cobranca, 'status' | 'paidAt' | 'paidConfirmedBy' | 'receiptText' | 'claimedAt'>>): Promise<Cobranca | null>;
+  // Idempotência (A22): POST /v1/cobrancas com Idempotency-Key.
+  getIdempotencyResponse(key: string): Promise<Cobranca | null>;
+  saveIdempotencyResponse(key: string, cobranca: Cobranca): Promise<void>;
   // Lembretes
   scheduleReminders(cobrancaId: string, schedule: Record<string, string>): Promise<Lembrete[]>;
   listDueReminders(nowISO: string): Promise<Lembrete[]>;
@@ -117,6 +120,7 @@ export class MemoryStore implements Store {
   cobrancas = new Map<string, Cobranca>();
   lembretes = new Map<string, Lembrete>();
   eventos: Evento[] = [];
+  idempotency = new Map<string, Cobranca>();
 
   async createCliente(data: { nome: string; whatsapp: string; email?: string | null }): Promise<Cliente> {
     const cliente: Cliente = { id: randomUUID(), createdAt: nowISO(), ...data };
@@ -186,6 +190,14 @@ export class MemoryStore implements Store {
     const updated = { ...existing, ...patch };
     this.cobrancas.set(id, updated);
     return updated;
+  }
+
+  async getIdempotencyResponse(key: string): Promise<Cobranca | null> {
+    return this.idempotency.get(key) ?? null;
+  }
+
+  async saveIdempotencyResponse(key: string, cobranca: Cobranca): Promise<void> {
+    if (!this.idempotency.has(key)) this.idempotency.set(key, cobranca);
   }
 
   async scheduleReminders(cobrancaId: string, schedule: Record<string, string>): Promise<Lembrete[]> {

@@ -81,15 +81,16 @@ Implementadas nesta data; cada item tem teste automatizado ou evidência em
   e `requestTimeout` de 30 s no Fastify.
 - **Logs sem dado sensível**: o provedor `log` de WhatsApp (só dev) registra
   telefone mascarado (`***-9999`) e só o tamanho da mensagem — nunca o
-  conteúdo. A senha efêmera de dev é impressa UMA vez no log na subida sem
-  hash (só dev; em produção o boot falha sem `ADMIN_PASSWORD_HASH`).
+  conteúdo. A senha efêmera de dev é gerada com CSPRNG e gravada em
+  `./data/admin-ephemeral-password.txt` (0600) — nunca vai para o log
+  (só dev; em produção o boot falha sem `ADMIN_PASSWORD_HASH`).
 - **Webhook de pagamento**: NÃO EXISTE na v1 — a confirmação é manual
   (decisão travada); não há assinatura HMAC a verificar. A v2 com PSP deve
   exigir webhook assinado (HMAC) antes de conciliar.
 - **Dependabot**: cobre npm (raiz + `web`), GitHub Actions e Docker.
 - **CodeQL security-extended**: job `CodeQL (security-extended)` no CI, além
   do Semgrep. **Dependency review**: job no CI (só em PR, falha em HIGH+).
-- **Branch protection**: `main` exige PR + status checks do CI (verificado
+- **Branch protection**: `main` exige status checks do CI (sem exigir PR) (verificado
   via API; pushes via API do mantenedor continuam funcionando).
 
 ## Rotação de segredos
@@ -107,3 +108,74 @@ Nenhum segredo está hardcoded; todos vivem em variáveis de ambiente
 
 Se um segredo vazar: rotacione imediatamente, revogue o antigo no provedor
 e registre o incidente (data, escopo, ação) — nunca apenas "troque e esqueça".
+
+## Cadeia de suprimentos (A17–A19, A25)
+
+- **Actions fixadas por SHA** (A17): todo `uses:` do CI usa SHA de commit, não
+  tag móvel — uma tag pode ser reescrita, o SHA não. O Dependabot
+  (github-actions) propõe a atualização quando sai versão nova.
+- **Scorecard** (A18): workflow `.github/workflows/scorecard.yml` (OSSF,
+  semanal às segundas 06:00 UTC + sob demanda), publica o resultado no code
+  scanning. Não bloqueia nada — é medição.
+- **SARIF + CodeQL estendido** (A19): Semgrep (bloqueante) envia SARIF com
+  `upload-sarif@v4`; CodeQL com `queries: security-extended`.
+- **SBOM** (A25): o CI gera um SBOM CycloneDX (`sbom.cdx.json`) a cada run e
+  o publica como artefato do workflow.
+- **Permissões mínimas do CI** (A23): topo `contents: read`; só o job do
+  Semgrep tem `security-events: write` (e o job que publica o SBOM tem
+  `actions: write`).
+
+## Plano de resposta a incidente (A26)
+
+Se algo der errado (segredo vazado, acesso indevido, dado exposto, serviço
+fora do ar por causa de ataque):
+
+1. **Quem**: o mantenedor (Manoel Victor Duarte — victorduarterabelo@gmail.com)
+   é o responsável pela resposta; não há equipe de plantão.
+2. **Conter**: parar o serviço (`docker compose stop app`), rotacionar `ADMIN_PASSWORD_HASH` e `DATABASE_URL`, e invalidar as sessões (o reinício limpa as sessões em memória). Se o vazamento for de segredo de WhatsApp/Cloud, revogue o token no provedor.
+3. **Prazo**: contenção em até 24h após a detecção; correção definitiva na
+   próxima release (ou imediatamente, se o risco for crítico).
+4. **Comunicar**: avisar os clientes do MEI cujos dados podem ter sido expostos (nome, WhatsApp, e-mail) e, se houver dado de pagamento envolvido, orientar o bloqueio junto ao banco/PSP.
+5. **Registrar**: anotar data, escopo, causa raiz e ação tomada neste
+   THREAT-MODEL — nunca apenas "trocar e esquecer".
+
+## Monitoramento (A28)
+
+Sem monitoramento externo: o serviço é auto-hospedado em localhost, sem URL
+pública para monitorar. O que existe: healthcheck do Docker (`/health`), logs do container e o alerta de saúde do CI.. Alerta externo (UptimeRobot
+ou similar) só faz sentido se o serviço ganhar URL pública — decisão futura
+do mantenedor.
+
+## Backup e restauração (B12)
+
+O banco é Postgres 16 em volume Docker (`pgdata`). Backup diário no host:
+
+```bash
+docker compose exec -T db pg_dump -U cobra cobra > backup-cobra-$(date +%F).sql
+```
+
+Teste de restore mensal: criar um banco `cobra_restore`, importar o dump e
+conferir a contagem de clientes/cobranças. O volume também pode ser copiado
+com o Postgres parado. Sem o backup, a perda do volume é perda total dos
+dados — o backup é responsabilidade do operador (cron no host).
+
+## Resiliência (A22)
+
+- `POST /v1/cobrancas` aceita `Idempotency-Key` (1–128 caracteres
+  `[A-Za-z0-9_-]`): replay com a mesma chave devolve a cobrança original
+  (201) sem criar outra. Sem a chave, cada POST cria uma cobrança.
+  Corrida simultânea com a mesma chave pode duplicar (check-then-store sem
+  transação) — o caso real (duplo clique / retry de rede, sequencial) está
+  coberto, e o painel trava o botão durante o envio.
+- `confirmPayment` é protegido por máquina de estados (só confirma de
+  `aguardando_confirmacao`/`a_receber`/`atrasada`; 2ª confirmação → 400).
+- Lembretes têm `UNIQUE(cobranca_id, tipo)`: a régua nunca duplica.
+
+## Exceções registradas (§5)
+
+- **MFA de admin ausente (B1)** — exceção registrada em 2026-12-06, prazo de
+  revisita 2027-03-06. Motivo: implementar TOTP exige enrollment, códigos de
+  recuperação e mudança no fluxo de login; uma implementação apressada pode
+  travar o próprio admin fora do painel (lockout). O controle atual é
+  Argon2 + senha mínima de 12 + bloqueio progressivo de login + sessão
+  HttpOnly com expiração. Decisão sobre TOTP cabe ao mantenedor.

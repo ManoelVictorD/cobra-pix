@@ -9,7 +9,7 @@ services:
       PUBLIC_PORTAL_URL: http://localhost:3000
       ADMIN_EMAIL: admin@cobra-pix.local
       # ADMIN_PASSWORD_HASH vazio em dev: o servidor gera uma senha efêmera e
-      # imprime no log na primeira subida. Para senha fixa, gere com:
+      # a grava em ./data/admin-ephemeral-password.txt (0600). Para senha fixa, gere com:
       #   npm run hash-password
       ADMIN_PASSWORD_HASH: ""
       # Chave Pix do MEI (obrigatória para criar cobranças):

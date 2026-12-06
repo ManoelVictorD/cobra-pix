@@ -218,6 +218,54 @@ describe('cobranças', () => {
   });
 });
 
+describe('idempotência (A22)', () => {
+  it('mesma Idempotency-Key cria só uma cobrança (replay devolve a original)', async () => {
+    const { auth } = await login();
+    const cliente = await makeCliente(auth!);
+    const payload = { clienteId: cliente.id, descricao: 'Mensalidade', amountCents: 9990, vencimento: '2026-12-10', frequencia: 'mensal' };
+    const headers = { ...authedHeaders(auth!), 'idempotency-key': 'teste-chave-unica-1' };
+    const first = await app.inject({ method: 'POST', url: '/v1/cobrancas', headers, payload });
+    expect(first.statusCode).toBe(201);
+    const firstBody = first.json() as Record<string, unknown>;
+    // Replay com corpo DIFERENTE e a mesma chave: devolve a original, sem criar outra.
+    const second = await app.inject({
+      method: 'POST',
+      url: '/v1/cobrancas',
+      headers,
+      payload: { ...payload, descricao: 'Outra descrição', amountCents: 12345 },
+    });
+    expect(second.statusCode).toBe(201);
+    const secondBody = second.json() as Record<string, unknown>;
+    expect(secondBody.id).toBe(firstBody.id);
+    expect(secondBody.descricao).toBe('Mensalidade');
+    const list = await app.inject({ method: 'GET', url: '/v1/cobrancas', headers: authedHeaders(auth!) });
+    const rows = list.json() as Array<Record<string, unknown>>;
+    expect(rows.filter((r) => r.id === firstBody.id)).toHaveLength(1);
+  });
+
+  it('Idempotency-Key inválida -> 400', async () => {
+    const { auth } = await login();
+    const cliente = await makeCliente(auth!);
+    const res = await app.inject({
+      method: 'POST',
+      url: '/v1/cobrancas',
+      headers: { ...authedHeaders(auth!), 'idempotency-key': 'chave com espaços!' },
+      payload: { clienteId: cliente.id, descricao: 'X', amountCents: 100, vencimento: '2026-12-10', frequencia: 'avulsa' },
+    });
+    expect(res.statusCode).toBe(400);
+  });
+
+  it('sem Idempotency-Key, dois POSTs criam duas cobranças (comportamento atual)', async () => {
+    const { auth } = await login();
+    const cliente = await makeCliente(auth!);
+    const first = await makeCobranca(auth!, cliente.id);
+    const second = await makeCobranca(auth!, cliente.id);
+    expect(first.status).toBe(201);
+    expect(second.status).toBe(201);
+    expect(first.body.id).not.toBe(second.body.id);
+  });
+});
+
 describe('portal público', () => {
   it('token errado -> 404 sem vazar existência', async () => {
     const res = await app.inject({ method: 'GET', url: '/p/token-que-nao-existe' });

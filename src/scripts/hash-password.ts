@@ -9,6 +9,10 @@ rl.question('Senha do admin: ', async (password) => {
     console.error('Senha vazia — nada gerado.');
     process.exit(1);
   }
+  if (password.length < 12) {
+    console.error('Senha muito curta — use ao menos 12 caracteres (B1).');
+    process.exit(1);
+  }
   const hash = await hashPassword(password);
   console.log(`\nCole no .env:\nADMIN_PASSWORD_HASH=${hash}\n`);
 });

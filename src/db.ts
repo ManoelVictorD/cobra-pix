@@ -15,8 +15,14 @@ export const MIGRATION_001 = readFileSync(
   'utf8',
 );
 
+export const MIGRATION_002 = readFileSync(
+  join(dirname(fileURLToPath(import.meta.url)), '..', 'migrations', '002_idempotency.sql'),
+  'utf8',
+);
+
 export async function runMigrations(pool: Pool): Promise<void> {
   await pool.query(MIGRATION_001);
+  await pool.query(MIGRATION_002);
 }
 
 type CobrancaRow = {
@@ -152,6 +158,21 @@ export class PostgresStore implements Store {
       `UPDATE cobrancas SET ${sets.join(', ')} WHERE id = $1 RETURNING *`, params,
     );
     return rows[0] ? mapCobranca(rows[0]) : null;
+  }
+
+  async getIdempotencyResponse(key: string): Promise<Cobranca | null> {
+    const { rows } = await this.pool.query(
+      'SELECT c.* FROM cobrancas c JOIN idempotency_keys k ON k.cobranca_id = c.id WHERE k.key = $1',
+      [key],
+    );
+    return rows[0] ? mapCobranca(rows[0]) : null;
+  }
+
+  async saveIdempotencyResponse(key: string, cobranca: Cobranca): Promise<void> {
+    await this.pool.query(
+      'INSERT INTO idempotency_keys (key, cobranca_id) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING',
+      [key, cobranca.id],
+    );
   }
 
   async scheduleReminders(cobrancaId: string, schedule: Record<string, string>): Promise<Lembrete[]> {

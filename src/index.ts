@@ -3,6 +3,9 @@
  * agenda a régua (diário 08:00 BRT + reprocessamento de atrasados na subida).
  */
 import 'dotenv/config';
+import { randomBytes } from 'node:crypto';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import cron from 'node-cron';
 import { Pool } from 'pg';
 import { loadConfig } from './config.js';
@@ -15,15 +18,19 @@ import { hashPassword } from './auth.js';
 async function main(): Promise<void> {
   const config = loadConfig();
 
-  // Senha de admin efêmera em desenvolvimento (sem hash no .env): gera uma,
-  // imprime UMA vez no log e segue. Em produção o boot falha sem o hash.
+  // Senha de admin efêmera em desenvolvimento (sem hash no .env): gera uma
+  // com CSPRNG, grava num arquivo 0600 e segue — a senha NUNCA vai para o
+  // log (A11). Em produção o boot falha sem o hash.
   let adminHash = config.adminPasswordHash;
   if (!adminHash) {
-    const ephemeral = Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 10);
+    const ephemeral = randomBytes(12).toString('base64url');
     adminHash = await hashPassword(ephemeral);
+    mkdirSync('./data', { recursive: true });
+    const ephemeralPath = join('./data', 'admin-ephemeral-password.txt');
+    writeFileSync(ephemeralPath, `${ephemeral}\n`, { mode: 0o600 });
     console.log(
-      `\n[cobra-pix] ADMIN_PASSWORD_HASH ausente (dev): senha efêmera do admin (${config.adminEmail}): ${ephemeral}\n` +
-        'Defina ADMIN_PASSWORD_HASH com `npm run hash-password` para uma senha fixa.\n',
+      `\n[cobra-pix] ADMIN_PASSWORD_HASH ausente (dev): senha efêmera do admin (${config.adminEmail}) gerada em ${ephemeralPath} (modo 0600).\n` +
+        'Leia o arquivo para entrar; defina ADMIN_PASSWORD_HASH com `npm run hash-password` para uma senha fixa.\n',
     );
   }
   const effectiveConfig = { ...config, adminPasswordHash: adminHash };
