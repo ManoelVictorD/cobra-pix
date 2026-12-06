@@ -1,0 +1,122 @@
+# cobra-pix
+
+> **Cobrança Pix com lembrete automático no WhatsApp para MEI — QR Pix, régua de lembretes, portal do cliente, confirmação manual. Gratuito e auto-hospedado.**
+
+O MEI cobra o cliente inadimplente à mão, no WhatsApp, e perde tempo e dinheiro perseguindo pagamento. O cobra-pix resolve isso: você cadastra o cliente e a cobrança, o sistema gera o QR Pix, lembra o cliente no WhatsApp nos 4 momentos certos e o cliente paga pelo portal — você só confirma o recebimento com 1 clique.
+
+## O que a v1 faz
+
+- **Clientes + cobranças recorrentes** — mensal, semanal ou avulsa, com QR Pix (BR Code estático gerado localmente, **sem PSP e sem mensalidade**).
+- **Régua de lembretes no WhatsApp** — 3 dias antes → no vencimento → 3 e 7 dias de atraso. A mensagem leva o valor, o vencimento e o link do portal.
+- **Portal do cliente** — link público por cobrança: valor, vencimento, QR Code, botão "Copiar código Pix" e "Já paguei" (com comprovante opcional).
+- **Confirmação manual de pagamento** — o cliente toca "Já paguei" e você confirma com 1 clique depois de ver o dinheiro na conta. **Não há conciliação automática na v1** (exige PSP — ver [Roadmap](#próximos-passos--roadmap-v2)).
+- **Painel do dono** — a receber / atrasado / recebido, por cliente e por mês; exportar CSV.
+- **Provedor WhatsApp trocável por env** — Baileys na v1, Cloud API oficial como evolução (ver `docs/whatsapp-evolucao.md`).
+
+## ⚠️ Aviso importante — WhatsApp não oficial
+
+A v1 usa a API **não oficial** do WhatsApp (Baileys), porque ela não exige conta Meta nem número verificado. Isso traz **risco de banimento do número**. Para se proteger:
+
+- **Use um número DEDICADO** para as cobranças — **nunca o seu número pessoal**.
+- O sistema só envia os lembretes da régua (volume baixo, com intervalo entre mensagens, nada de disparo em massa).
+- A sessão do WhatsApp vive em volume Docker, nunca no repositório.
+- O caminho de migração para a **API oficial da Meta (Cloud API)** está documentado em `docs/whatsapp-evolucao.md` — trocar é só mudar `WHATSAPP_PROVIDER=cloud`.
+
+## Rode em 5 minutos
+
+```bash
+# 1. Copie o ambiente e preencha sua chave Pix
+cp .env.example .env
+
+# 2. Gere o hash da senha de admin e cole em ADMIN_PASSWORD_HASH no .env
+npm run hash-password
+
+# 3. Suba tudo (app + Postgres)
+docker compose up
+
+# 4. Abra http://localhost:3000 e entre com ADMIN_EMAIL + a senha
+```
+
+Na primeira subida com `WHATSAPP_PROVIDER=baileys`, o QR de pareamento aparece no log do servidor — escaneie com o WhatsApp do **número dedicado**. Para testar sem WhatsApp, use `WHATSAPP_PROVIDER=log` (a mensagem vai para o log, sem enviar nada).
+
+### Desenvolvimento (sem Docker)
+
+```bash
+npm install
+npm run hash-password   # cole o hash no .env
+npm run dev             # API em :3000 (precisa de Postgres local)
+npm run dev:web         # front em :5173, com proxy para a API
+```
+
+## Como funciona o fluxo
+
+1. Você cria o cliente (nome + WhatsApp) e a cobrança (descrição, valor, vencimento, frequência).
+2. O sistema gera o BR Code e agenda os 4 lembretes (persistidos — se o container reiniciar, nada se perde e nada duplica).
+3. Todo dia às 08:00 (BRT) o job dispara os lembretes devidos no WhatsApp.
+4. O cliente abre o portal, paga o QR no app do banco e toca **"Já paguei"**.
+5. Você confere o dinheiro na conta e toca **"Confirmar recebimento"** — a cobrança vira `recebida` e, se for recorrente, a próxima já é criada.
+
+## Stack
+
+| Peça | Escolha |
+|---|---|
+| Back-end | Node 20 + TypeScript + Fastify v5 + Zod v4 |
+| Banco | Postgres 16 (Docker) |
+| Front-end | React 19 + TypeScript + Vite + Tailwind v4 |
+| Agendamento | node-cron (régua diária 08:00 BRT) |
+| WhatsApp | `@whiskeysockets/baileys` **6.7.24 pinado** |
+| QR | `qrcode` + builder BR Code próprio (TLV + CRC16-CCITT) |
+| Testes | Vitest + injeção do Fastify (sem subir porta) |
+| CI | GitHub Actions (lint + testes + build da imagem + Trivy + Gitleaks) |
+
+## API (resumo)
+
+| Método | Rota | Descrição |
+|---|---|---|
+| `POST /v1/auth/login` | `{email, password}` → sessão (cookie HttpOnly) + CSRF | Login do admin |
+| `POST /v1/clientes` / `GET /v1/clientes` | CRUD de clientes | — |
+| `POST /v1/cobrancas` / `GET /v1/cobrancas?status=` | CRUD + lista (gera BR Code na criação) | — |
+| `POST /v1/cobrancas/:id/confirm` | Dono confirma recebimento | → `recebida` (+ próxima recorrente) |
+| `GET /v1/dashboard` | Totais por status/mês | Painel |
+| `GET /v1/cobrancas.csv` | Exportar CSV | — |
+| `GET /p/:portal_token` | Portal público do cliente | Ver QR + "Já paguei" |
+| `POST /p/:portal_token/paid` | Cliente confirma pagamento | → `aguardando_confirmacao` |
+| `GET /health` | Saúde | — |
+
+## Segurança
+
+- Senha de admin com hash **Argon2**; sessão por cookie HttpOnly, SameSite=Lax, Secure em produção; **CSRF** em todo POST/PUT/DELETE autenticado; **rate limit** no login (5 tentativas → bloqueio 5 min).
+- Portal público só por `portal_token` aleatório de 128 bits; token errado → 404, sem vazar existência; sem listagem pública.
+- Dinheiro em **centavos inteiros**; `pg` com prepared statements; validação Zod em toda entrada.
+- Sem log de mensagem de WhatsApp com valor ou dado pessoal — só metadados.
+- Docker multi-stage, usuário não-root; Trivy + Gitleaks no CI.
+- Modelo de ameaças completo em `docs/THREAT-MODEL.md`.
+
+## LGPD — responsabilidade do MEI
+
+O sistema guarda dados de **clientes do MEI** (nome + WhatsApp) para enviar os lembretes. O **MEI é o controlador** desses dados: cabe a ele ter base legal para usá-los (ex.: execução do contrato de prestação de serviço) e atender pedidos dos titulares. O sistema:
+
+- guarda só o necessário (nome, WhatsApp, e-mail opcional);
+- **excluir um cliente apaga as cobranças associadas** (cascata);
+- não vende, não compartilha e não envia esses dados para nenhum terceiro (o único envio é o lembrete, para o próprio cliente, pelo WhatsApp).
+
+## Próximos passos / Roadmap (v2)
+
+A v1 é a versão recomendada; as expansões abaixo já estão definidas e documentadas (sem promessa de prazo):
+
+- **Confirmação automática via PSP** — o PSP avisa quando o Pix cai e o app marca como pago sozinho (conta no PSP, chaves, webhook assinado).
+- **API oficial do WhatsApp (Cloud API)** — o esqueleto já existe; ver `docs/whatsapp-evolucao.md`.
+- Boleto e cartão, NF-e, multiusuário com papéis, app mobile nativo.
+
+Detalhes em `docs/architecture.md`.
+
+## Testes
+
+```bash
+npm test          # unidade + API (MemoryStore) + integração Postgres (pula sem TEST_DATABASE_URL)
+TEST_DATABASE_URL=postgres://cobra:cobra@localhost:5432/cobra_test npm test   # com integração
+```
+
+## Licença
+
+MIT — ver `LICENSE`.
