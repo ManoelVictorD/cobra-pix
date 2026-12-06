@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll } from 'vitest';
+import { randomUUID } from 'node:crypto';
 import * as argon2 from 'argon2';
 import { buildApp } from '../server.js';
 import { MemoryStore } from '../store.js';
@@ -8,6 +9,8 @@ import type { FastifyInstance } from 'fastify';
 
 let app: FastifyInstance;
 let adminHash: string;
+/** Senha de teste gerada por execução — nunca um literal no código. */
+let testPassword: string;
 
 const TEST_CONFIG = (hash: string): AppConfig => ({
   port: 3000,
@@ -26,7 +29,8 @@ const TEST_CONFIG = (hash: string): AppConfig => ({
 });
 
 beforeAll(async () => {
-  adminHash = await argon2.hash('senha-forte-123');
+  testPassword = `teste-${randomUUID()}`;
+  adminHash = await argon2.hash(testPassword);
   app = await buildApp({ config: TEST_CONFIG(adminHash), store: new MemoryStore(), whatsapp: new LogProvider() });
 });
 
@@ -35,8 +39,8 @@ interface Authed {
   csrf: string;
 }
 
-async function login(email = 'admin@cobra-pix.local', password = 'senha-forte-123'): Promise<{ status: number; auth?: Authed; body: Record<string, unknown> }> {
-  const res = await app.inject({ method: 'POST', url: '/v1/auth/login', payload: { email, password } });
+async function login(email = 'admin@cobra-pix.local', password?: string): Promise<{ status: number; auth?: Authed; body: Record<string, unknown> }> {
+  const res = await app.inject({ method: 'POST', url: '/v1/auth/login', payload: { email, password: password ?? testPassword } });
   const body = res.json() as Record<string, unknown>;
   const setCookie = res.headers['set-cookie'];
   const cookie = Array.isArray(setCookie) ? setCookie[0] ?? '' : (setCookie ?? '');
@@ -86,7 +90,7 @@ describe('auth', () => {
   });
 
   it('login com e-mail errado -> 401', async () => {
-    const { status } = await login('outro@cobra-pix.local', 'senha-forte-123');
+    const { status } = await login('outro@cobra-pix.local', testPassword);
     expect(status).toBe(401);
   });
 

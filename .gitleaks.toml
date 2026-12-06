@@ -1,0 +1,15 @@
+# Gitleaks — configuração do cobra-pix.
+#
+# O CI varre o histórico completo do repositório. O commit inicial continha
+# uma senha FICTÍCIA de teste em src/__tests__/api.test.ts (regra
+# generic-api-key). Ela nunca foi uma credencial real — era apenas o valor
+# usado nos testes de login — e os testes agora geram a senha por execução,
+# sem nenhum literal no código. A allowlist abaixo existe só para que o
+# histórico do commit inicial não quebre o CI; nenhuma credencial real é
+# permitida por ela.
+
+[[allowlists]]
+description = "Senha fictícia histórica dos testes de API (commit inicial). Não é uma credencial real."
+paths = ['''src/__tests__/api\.test\.ts''']
+rules = ["generic-api-key"]
+stopwords = ["senha-forte-123"]
