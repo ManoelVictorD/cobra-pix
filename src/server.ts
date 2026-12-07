@@ -366,7 +366,14 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   app.get('/v1/cobrancas.csv', async (_request, reply) => {
     const cobrancas = await store.listCobrancas();
     const clientes = new Map((await store.listClientes()).map((c): [string, string] => [c.id, c.nome]));
-    const escape = (v: string) => `"${v.replace(/"/g, '""')}"`;
+    const escape = (v: string) => {
+      // Neutraliza injeção de fórmula (CSV injection): um campo que começa
+      // com = + - @ (ou tab/CR) é avaliado como fórmula pelo Excel mesmo
+      // entre aspas. O prefixo ' (apóstrofo) força o Excel a tratar como
+      // texto. Achado do teste adversário (A21, 2026-12-07).
+      const safe = /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
+      return `"${safe.replace(/"/g, '""')}"`;
+    };
     const lines = ['cliente,descricao,valor_centavos,vencimento,status'];
     for (const c of cobrancas) {
       lines.push([

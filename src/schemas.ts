@@ -10,11 +10,21 @@ export const clienteSchema = z.object({
   email: z.string().trim().email('E-mail inválido').max(160).optional().nullable(),
 });
 
+/** Valida que a string é uma data de calendário real (YYYY-MM-DD). O regex
+ * sozinho aceitava "2026-13-45": o `Date` do JS rola o mês/dia para frente
+ * em silêncio e a régua de lembretes era agendada para a data errada.
+ * Achado do teste adversário (A21, 2026-12-07). */
+function isRealDate(value: string): boolean {
+  const [y, m, d] = value.split('-').map(Number);
+  const dt = new Date(Date.UTC(y!, m! - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m! - 1 && dt.getUTCDate() === d;
+}
+
 export const cobrancaSchema = z.object({
   clienteId: z.string().uuid('clienteId inválido'),
   descricao: z.string().trim().min(1, 'Descrição é obrigatória').max(200),
-  amountCents: z.number().int('Valor deve ser em centavos inteiros').positive('Valor deve ser maior que zero'),
-  vencimento: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Vencimento deve ser YYYY-MM-DD'),
+  amountCents: z.number().int('Valor deve ser em centavos inteiros').positive('Valor deve ser maior que zero').max(99_999_999_999, 'Valor excede o máximo permitido'),
+  vencimento: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Vencimento deve ser YYYY-MM-DD').refine(isRealDate, 'Vencimento deve ser uma data válida'),
   frequencia: z.enum(['avulsa', 'semanal', 'mensal']),
 });
 
@@ -32,7 +42,10 @@ export const uuidParam = z.string().uuid();
 export const listCobrancasQuerySchema = z.object({
   status: z.enum(['a_receber', 'aguardando_confirmacao', 'recebida', 'atrasada', 'cancelada']).optional(),
   clienteId: z.string().uuid('clienteId inválido').optional(),
-  mes: z.string().regex(/^\d{4}-\d{2}$/, 'mes deve ser YYYY-MM').optional(),
+  mes: z.string().regex(/^\d{4}-\d{2}$/, 'mes deve ser YYYY-MM').refine((v) => {
+    const m = Number(v.slice(5, 7));
+    return m >= 1 && m <= 12;
+  }, 'mes deve ter mês entre 01 e 12').optional(),
 });
 
 export const portalTokenParam = z.string().regex(/^[0-9a-f]{32}$/, 'Token inválido');

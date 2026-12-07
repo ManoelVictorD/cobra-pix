@@ -1,1 +1,28 @@
-{"dependencies":{"react":"^19.0.0","react-dom":"^19.0.0","react-router-dom":"^7.1.1"},"devDependencies":{"@tailwindcss/vite":"^4.0.0","@types/react":"^19.0.0","@types/react-dom":"^19.0.0","@vitejs/plugin-react":"^4.3.4","tailwindcss":"^4.0.0","typescript":"^5.7.3","vite":"^6.0.0"},"name":"cobra-pix-web","private":true,"scripts":{"build":"tsc -p tsconfig.json && vite build","dev":"vite --port 5173 --proxy http://localhost:3000","preview":"vite preview"},"type":"module","version":"1.0.0"}
+{
+  "dependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "react-router-dom": "^7.1.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "tailwindcss": "^4.0.0",
+    "typescript": "^5.7.3",
+    "vite": "^6.0.0"
+  },
+  "name": "cobra-pix-web",
+  "private": true,
+  "scripts": {
+    "build": "tsc -p tsconfig.json && vite build",
+    "dev": "vite --port 5173 --proxy http://localhost:3000",
+    "preview": "vite preview"
+  },
+  "type": "module",
+  "version": "1.0.0",
+  "engines": {
+    "node": ">=22.12"
+  }
+}

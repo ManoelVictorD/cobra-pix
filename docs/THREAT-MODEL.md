@@ -179,3 +179,41 @@ dados — o backup é responsabilidade do operador (cron no host).
   travar o próprio admin fora do painel (lockout). O controle atual é
   Argon2 + senha mínima de 12 + bloqueio progressivo de login + sessão
   HttpOnly com expiração. Decisão sobre TOTP cabe ao mantenedor.
+
+## Correção — baseline v2.3 (2026-12-07)
+
+- **A32 (Node 20 → 22):** CI (`node-version: 22`) e `engines` (`>=22.12`
+  em `package.json`, `web/package.json` e nos dois lockfiles);
+  `Dockerfile` com `node:22-alpine` fixado por digest no estágio
+  web-build e `node:22-bookworm-slim` fixado por digest nos estágios
+  server-build e runtime (digests verificados no Docker Hub em
+  07/12/2026). Mantido o `bookworm-slim` nos estágios do servidor (o
+  runtime usa `apt-get`/`groupadd` do Debian); o `alpine` só no
+  web-build, que não usa `apt-get`.
+- **A34 (`actions.lock`):** lockfile gerado + job `lockfile` no CI
+  (`gh actions-lock --verify`); `zizmor` 1.33.1 no CI (job `zizmor`,
+  action `zizmorcore/zizmor-action` v0.9.2 fixada por SHA) e local — 0
+  achados após as correções (`persist-credentials: false` em todos os
+  checkouts; cooldown de 7 dias no Dependabot).
+- **A21 (teste adversário):** suíte em
+  `src/__tests__/adversarial.test.ts` (46 vetores) +
+  `docs/TESTE-ADVERSARIO.md`, executada localmente. Achados corrigidos
+  na mesma passada: valor sem teto, vencimento com data inválida (mês
+  13 / dia 32 / 30 de fevereiro), mês 13 no filtro de listagem e
+  injeção de fórmula no CSV — ver o documento.
+- **A26 (plano de incidente):** `docs/INCIDENT-RESPONSE.md` criado.
+- **A25 (SBOM):** já presente — o job `docker` do CI gera SBOM CycloneDX
+  com Trivy e publica o artefato `sbom-cobra-pix`; verificado, sem job
+  duplicado.
+- **PinnedDeps:** imagens Docker fixadas por digest (`Dockerfile`,
+  `docker-compose.yml` e o serviço `postgres` do CI — todos com
+  `postgres:16-alpine@sha256:9d9e487c…`); todas as Actions fixadas por
+  SHA (A17); `pipx install semgrep==1.188.0` sem hash — o Scorecard
+  conta como não fixado (mesma situação do preco-certo: melhoria
+  futura, ver o relatório).
+- **Dependabot:** ignorado o major do `eslint` (≥ 10) em
+  `.github/dependabot.yml` — o `@typescript-eslint` 8.x não suporta o
+  ESLint 10 (o PR #24 do Dependabot quebrava o Lint); revisitar quando
+  sair o `@typescript-eslint` compatível.
+- **Testes:** 68 → 114 (46 vetores adversários novos; os 6 testes do
+  `store.postgres.test.ts` seguem pulados sem Postgres — rodam no CI).
