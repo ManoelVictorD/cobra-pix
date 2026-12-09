@@ -13,7 +13,7 @@
   },
   "description": "Cobrança Pix com lembrete automático no WhatsApp para MEI — QR Pix, régua de lembretes, portal do cliente, confirmação manual.",
   "devDependencies": {
-    "@types/node": "^22.10.0",
+    "@types/node": "^26.6.11",
     "@types/node-cron": "^3.0.11",
     "@types/pg": "^8.11.10",
     "@types/qrcode": "^1.5.5",
