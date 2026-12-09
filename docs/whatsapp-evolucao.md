@@ -2,7 +2,7 @@
 
 ## A decisão
 
-Na v1 o cobra-pix usa a **API não oficial do WhatsApp** (Baileys 6.7.24),
+Na v1 o cobra-pix usa a **API não oficial do WhatsApp** (Baileys 7.2.0),
 porque ela não exige conta Meta, número verificado nem aprovação de
 template — o MEI sobe o sistema e pareia o número com um QR.
 
@@ -76,6 +76,7 @@ funcionando — só os lembretes automáticos param. O QR continua no portal e
 você pode enviar o link manualmente. Depois, migre para a Cloud API com
 outro número.
 
-**Por que Baileys 6.7.24 e não a versão mais nova?** A linha 7.x ainda é
-release candidate (7.0.0-rc14, ESM, breaking changes). A 6.7.24 é a linha
-estável. Nunca use `latest` e nunca `@adiwajshing/baileys` (abandonado).
+**Por que Baileys 7.2.0 e não a 6.7.24?** A 6.7.24 trazia `libsignal` por
+URL git crua (proibido pela baseline A36 v2.6); a 7.2.0 é stable e usa
+`libsignal` ^7.0.1 do registro npm. Nunca use `latest` e nunca
+`@adiwajshing/baileys` (abandonado).

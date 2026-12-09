@@ -73,7 +73,7 @@ momento do envio.
 | 2 | BR Code estático, sem txid dinâmico | Não há PSP para gerar txid dinâmico; o txid é a referência fixa da cobrança. |
 | 3 | Postgres (não SQLite) | Recorrência + régua + multi-tenant futuro pedem relacional com transações. |
 | 4 | Provedor WhatsApp por interface | Troca Baileys ↔ Cloud API por env, sem tocar no resto do código. |
-| 5 | Baileys pinado em 6.7.24 | `latest` aponta para 7.0.0-rc14 (ESM, breaking changes); `@adiwajshing/baileys` está abandonado. |
+| 5 | Baileys pinado em 7.2.0 | 7.2.0 é stable; o 6.7.24 trazia `libsignal` por URL git crua (proibido pela baseline A36 v2.6) e o 7.2.0 usa `libsignal` ^7.0.1 do npm; `@adiwajshing/baileys` está abandonado. |
 | 6 | Senha única de admin (Argon2) | Multi-tenant mínimo: 1 dono por instalação; sem multiusuário na v1. |
 | 7 | Dinheiro em centavos inteiros | Nunca float para R$ — todo cálculo e teste usa centavos. |
 | 8 | Eventos append-only | Auditoria do ciclo de vida da cobrança sem UPDATE/DELETE. |
