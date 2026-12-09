@@ -42,7 +42,10 @@ export class BaileysProvider implements WhatsAppProvider {
     if (this.sock) return;
     if (!this.connecting) {
       this.connecting = (async () => {
-        // Baileys 6.7.24 pinado — nunca `latest` (7.x é RC com breaking changes).
+        // Baileys 7.2.0 pinado — nunca `latest`. O 6.7.24 trazia `libsignal`
+        // por URL git crua (proibido pela baseline A36 v2.6); o 7.2.0 usa
+        // `libsignal` ^7.0.1 do registro npm. API usada aqui (default export,
+        // useMultiFileAuthState, sock.ev, sendMessage) verificada no 7.2.0.
         const baileys = await import('@whiskeysockets/baileys');
         const { useMultiFileAuthState } = baileys;
         const { state, saveCreds } = await useMultiFileAuthState(this.authDir);

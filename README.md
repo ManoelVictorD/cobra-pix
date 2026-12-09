@@ -64,7 +64,7 @@ npm run dev:web         # front em :5173, com proxy para a API
 | Banco | Postgres 16 (Docker) |
 | Front-end | React 19 + TypeScript + Vite + Tailwind v4 |
 | Agendamento | node-cron (régua diária 08:00 BRT) |
-| WhatsApp | `@whiskeysockets/baileys` **6.7.24 pinado** |
+| WhatsApp | `@whiskeysockets/baileys` **7.2.0 pinado** |
 | QR | `qrcode` + builder BR Code próprio (TLV + CRC16-CCITT) |
 | Testes | Vitest + injeção do Fastify (sem subir porta) |
 | CI | GitHub Actions (lint + testes + build da imagem + Trivy + Gitleaks) |
