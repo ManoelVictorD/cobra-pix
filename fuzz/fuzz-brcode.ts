@@ -19,22 +19,15 @@ const RUNS = Number(process.env.FUZZ_RUNS ?? 1000);
 
 const txidArb = fc
   .tuple(
-    fc.stringOf(fc.constantFrom(...'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'), {
-      minLength: 1,
-      maxLength: 1,
-    }),
-    fc.stringOf(
-      fc.constantFrom(...'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-'),
-      { minLength: 0, maxLength: 24 },
-    ),
+    fc.string({ unit: fc.constantFrom(...'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'), minLength: 1,
+      maxLength: 1, }),
+    fc.string({ unit: fc.constantFrom(...'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-'), minLength: 0, maxLength: 24 }),
   )
   .map(([first, rest]) => `${first}${rest}`);
 
 const brCodeInputArb: fc.Arbitrary<BrCodeInput> = fc.record({
-  pixKey: fc.stringOf(fc.constantFrom(...'abcdefghijklmnopqrstuvwxyz0123456789@.-'), {
-    minLength: 1,
-    maxLength: 77,
-  }),
+  pixKey: fc.string({ unit: fc.constantFrom(...'abcdefghijklmnopqrstuvwxyz0123456789@.-'), minLength: 1,
+    maxLength: 77, }),
   receiverName: fc.string({ minLength: 1, maxLength: 25 }),
   city: fc.string({ minLength: 1, maxLength: 15 }),
   amountCents: fc.integer({ min: 1, max: 1_000_000_000 }),
