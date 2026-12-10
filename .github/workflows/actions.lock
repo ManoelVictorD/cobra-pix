@@ -22,6 +22,12 @@ workflows:
         - 'github/codeql-action@74c1aea9df7c0f02e9b7bfe4a8935abf2e5e3aa6'
         - 'actions/dependency-review-action@2031cfc080254a8a887f58cffee85186f0e49e48'
         - 'zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1'
+    '.github/workflows/fuzz.yml':
+        - 'actions/checkout@11d5960a326750d5838078e36cf38b85af677262'
+        - 'actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020'
+    '.github/workflows/pre-commit.yml':
+        - 'actions/checkout@11d5960a326750d5838078e36cf38b85af677262'
+        - 'pre-commit/action@2c7b3805fd2a0fd8c1884dcaebf91fc102a13ecd'
     '.github/workflows/scorecard.yml':
         - 'actions/checkout@11d5960a326750d5838078e36cf38b85af677262'
         - 'ossf/scorecard-action@f49aabe0b5af0936a0987cfb85d86b75731b0186'
@@ -29,7 +35,16 @@ workflows:
     '.github/workflows/secret-scan.yml':
         - 'actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803'
         - 'trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71'
+    '.github/workflows/socket.yml':
+        - 'SocketDev/action@ba6de6cc0565af1f42295590380973573297e31f'
+        - 'actions/checkout@11d5960a326750d5838078e36cf38b85af677262'
+        - 'actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020'
 dependencies:
+    'SocketDev/action@ba6de6cc0565af1f42295590380973573297e31f':
+        ref: 'v1.3.2'
+        commit: 'sha1-ba6de6cc0565af1f42295590380973573297e31f'
+        owner_id: 69326764
+        repo_id: 1062160583
     'actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae':
         ref: 'v5.0.5'
         commit: 'sha1-27d5ce7f107fe9357f9df03efb73ab90386fccae'
@@ -38,6 +53,11 @@ dependencies:
     'actions/cache@9255dc7a253b0ccc959486e2bca901246202afeb':
         ref: 'v5.0.1'
         commit: 'sha1-9255dc7a253b0ccc959486e2bca901246202afeb'
+        owner_id: 44036562
+        repo_id: 215566462
+    'actions/cache@v4':
+        ref: 'v4'
+        commit: 'sha1-0057852bfaa89a56745cba8c7296529d2fc39830'
         owner_id: 44036562
         repo_id: 215566462
     'actions/checkout@11d5960a326750d5838078e36cf38b85af677262':
@@ -111,6 +131,13 @@ dependencies:
         commit: 'sha1-f49aabe0b5af0936a0987cfb85d86b75731b0186'
         owner_id: 67707773
         repo_id: 421101922
+    'pre-commit/action@2c7b3805fd2a0fd8c1884dcaebf91fc102a13ecd':
+        ref: 'v3.0.1'
+        commit: 'sha1-2c7b3805fd2a0fd8c1884dcaebf91fc102a13ecd'
+        owner_id: 6943086
+        repo_id: 204199630
+        uses:
+            - 'actions/cache@v4'
     'trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71':
         ref: 'v3.100.1'
         commit: 'sha1-4ef51f69ca6347aaa76a5e64a87eac9c0c909f71'
