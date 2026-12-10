@@ -24,7 +24,7 @@
     "vitest": "^4.1.12"
   },
   "engines": {
-    "node": ">=24.22.3"
+    "node": ">=24.24.0"
   },
   "license": "MIT",
   "name": "cobra-pix",

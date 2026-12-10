@@ -217,3 +217,7 @@ dados — o backup é responsabilidade do operador (cron no host).
   sair o `@typescript-eslint` compatível.
 - **Testes:** 68 → 114 (46 vetores adversários novos; os 6 testes do
   `store.postgres.test.ts` seguem pulados sem Postgres — rodam no CI).
+
+## Correção — baseline v2.7 (2026-12-10, auditoria dupla)
+
+- **A32 (Node 22 → 24.24.0):** `Dockerfile` com `node:24.24.0-alpine` fixado por digest no estágio web-build (`sha256:0b019592…`) e `node:24.24.0-bookworm-slim` fixado por digest nos estágios server-build e runtime (`sha256:115c0283…`, ambos verificados na API do Docker Hub em 10/12/2026); CI (`node-version: 24.24.0`), `engines` (`>=24.24.0` em `package.json`, `web/package.json` e nos dois lockfiles). A base Node 22 estava abaixo do mínimo novo 22.24.0 (digests pinados eram de imagem anterior ao release de segurança de 09/dez/2026, 17 CVEs).
