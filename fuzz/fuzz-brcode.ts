@@ -25,11 +25,22 @@ const txidArb = fc
   )
   .map(([first, rest]) => `${first}${rest}`);
 
+// `validateBrCodeInput` rejeita nome/cidade só com espaços em branco
+// (trim().length === 0) — o arbitrário só gera caracteres não-brancos.
+const nonBlank = (min: number, max: number) =>
+  fc.string({
+    unit: fc.constantFrom(
+      ...'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789',
+    ),
+    minLength: min,
+    maxLength: max,
+  });
+
 const brCodeInputArb: fc.Arbitrary<BrCodeInput> = fc.record({
   pixKey: fc.string({ unit: fc.constantFrom(...'abcdefghijklmnopqrstuvwxyz0123456789@.-'), minLength: 1,
     maxLength: 77, }),
-  receiverName: fc.string({ minLength: 1, maxLength: 25 }),
-  city: fc.string({ minLength: 1, maxLength: 15 }),
+  receiverName: nonBlank(1, 25),
+  city: nonBlank(1, 15),
   amountCents: fc.integer({ min: 1, max: 1_000_000_000 }),
   txid: txidArb,
 });
