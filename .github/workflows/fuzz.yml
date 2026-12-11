@@ -11,6 +11,11 @@ on:
     branches: [main]
   schedule:
     - cron: '0 8 * * 0'
+# A23 — permissões mínimas no nível do workflow (Scorecard TokenPermissions):
+# o token padrão é somente leitura; as escritas vivem nos jobs que precisam.
+permissions:
+  contents: read
+
 jobs:
   fuzz:
     runs-on: ubuntu-latest
