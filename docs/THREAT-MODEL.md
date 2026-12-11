@@ -146,6 +146,8 @@ pública para monitorar. O que existe: healthcheck do Docker (`/health`), logs d
 ou similar) só faz sentido se o serviço ganhar URL pública — decisão futura
 do mantenedor.
 
+**Canary token (A49, P2):** tripwire de detecção plantado em 11/12/2026 — URL: https://canarytokens.com/feedback/images/px3kd8e5w98z1nialawxmc1go/submit.aspx, alerta para victorduarterabelo@gmail.com (tipo URL, nunca credencial). Se a URL for acessada, um alerta vai para o e-mail de monitoramento.
+
 ## Backup e restauração (B12)
 
 O banco é Postgres 16 em volume Docker (`pgdata`). Backup diário no host:
