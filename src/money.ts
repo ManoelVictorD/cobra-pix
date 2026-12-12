@@ -19,13 +19,13 @@ export function parseBRLToCents(value: string | number): number {
     if (!Number.isFinite(value) || value < 0) throw new Error('Valor inválido');
     return Math.round(value * 100);
   }
-  const cleaned = value
-    .replace(/[R$\s]/g, '')
-    .replace(/\./g, '')
-    .replace(',', '.');
-  const num = Number(cleaned);
-  if (!Number.isFinite(num) || num < 0) throw new Error(`Valor inválido: ${value}`);
-  return Math.round(num * 100);
+  // Regex estrita pt-BR (gap 6.5): "" e "R$" valiam 0 (Number("") === 0),
+  // "1e3" e "0x10" eram aceitos como dinheiro. Formato: [R$] 1.234,56.
+  const match = /^\s*(?:R\$\s*)?(\d{1,3}(?:\.\d{3})*|\d+)(?:,(\d{1,2}))?\s*$/.exec(value);
+  if (!match) throw new Error(`Valor inválido: ${value}`);
+  const reais = Number(match[1]!.replace(/\./g, ''));
+  const centavos = Number((match[2] ?? '0').padEnd(2, '0'));
+  return reais * 100 + centavos;
 }
 
 /** Data YYYY-MM-DD -> "06/12/2026". */

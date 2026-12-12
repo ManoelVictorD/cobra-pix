@@ -23,49 +23,50 @@ export interface PaymentDeps {
   pixCity: string;
 }
 
-/** O dono confirma o recebimento. Cria a próxima cobrança se for recorrente. */
+/**
+ * O dono confirma o recebimento. Cria a próxima cobrança se for recorrente.
+ * Retorna null se a cobrança já não estava confirmável (confirmação dupla
+ * simultânea — gap 6.2: a transição condicional garante um vencedor só,
+ * sem recorrência duplicada).
+ */
 export async function confirmPayment(
   deps: PaymentDeps,
   cobranca: Cobranca,
   confirmedBy: string,
-): Promise<{ confirmed: Cobranca; next: Cobranca | null }> {
+): Promise<{ confirmed: Cobranca; next: Cobranca | null } | null> {
   const now = new Date().toISOString();
-  const confirmed = await deps.store.updateCobranca(cobranca.id, {
-    status: 'recebida',
-    paidAt: now,
-    paidConfirmedBy: confirmedBy,
-  });
-  if (!confirmed) throw new Error('Cobrança não encontrada');
-  await deps.store.addEvento('pagamento.confirmado', cobranca.id, {
-    confirmedBy,
-    amountCents: cobranca.amountCents,
-  });
-
-  let next: Cobranca | null = null;
   const nextDue = nextDueDate(cobranca.vencimento, cobranca.frequencia);
+  let next: {
+    data: Omit<Cobranca, 'id' | 'createdAt'>;
+    reminders: Record<string, string>;
+  } | null = null;
   if (nextDue) {
     const txid = chargeTxid(`${cobranca.id}-n`);
-    next = await deps.store.createCobranca({
-      clienteId: cobranca.clienteId,
-      descricao: cobranca.descricao,
-      amountCents: cobranca.amountCents,
-      vencimento: nextDue,
-      frequencia: cobranca.frequencia,
-      status: 'a_receber',
-      brcode: buildBrCode({
-        pixKey: deps.pixKey,
-        receiverName: deps.pixReceiverName,
-        city: deps.pixCity,
+    next = {
+      data: {
+        clienteId: cobranca.clienteId,
+        descricao: cobranca.descricao,
         amountCents: cobranca.amountCents,
-        txid,
-      }),
-      portalToken: newPortalToken(),
-    });
-    await deps.store.scheduleReminders(next.id, reminderSchedule(nextDue));
-    await deps.store.addEvento('cobranca.criada', next.id, {
-      recorrenciaDe: cobranca.id,
-      vencimento: nextDue,
-    });
+        vencimento: nextDue,
+        frequencia: cobranca.frequencia,
+        status: 'a_receber',
+        brcode: buildBrCode({
+          pixKey: deps.pixKey,
+          receiverName: deps.pixReceiverName,
+          city: deps.pixCity,
+          amountCents: cobranca.amountCents,
+          txid,
+        }),
+        portalToken: newPortalToken(),
+      },
+      reminders: reminderSchedule(nextDue),
+    };
   }
-  return { confirmed, next };
+  return deps.store.confirmChargeAtomic({
+    id: cobranca.id,
+    paidAt: now,
+    confirmedBy,
+    amountCents: cobranca.amountCents,
+    next,
+  });
 }

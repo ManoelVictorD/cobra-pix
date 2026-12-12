@@ -82,10 +82,36 @@ export function newPortalToken(): string {
   return randomBytes(16).toString('hex');
 }
 
+/** Criação atômica de cobrança (gap 6.2): cobrança + lembretes + evento +
+ *  chave de idempotência (com hash do corpo) numa transação só. */
+export interface CreateChargeAtomicInput {
+  data: Omit<Cobranca, 'id' | 'createdAt'>;
+  reminders: Record<string, string>;
+  eventoPayload: Record<string, unknown>;
+  idempotency?: { key: string; bodyHash: string };
+}
+
+export type CreateChargeAtomicResult =
+  | { kind: 'created' | 'replay'; cobranca: Cobranca }
+  | { kind: 'conflict' };
+
+/** Confirmação atômica (gap 6.2): transição condicional + evento +
+ *  próxima recorrência (cobrança + lembretes + evento) numa transação. */
+export interface ConfirmChargeAtomicInput {
+  id: string;
+  paidAt: string;
+  confirmedBy: string;
+  amountCents: number;
+  next: {
+    data: Omit<Cobranca, 'id' | 'createdAt'>;
+    reminders: Record<string, string>;
+  } | null;
+}
+
 export interface Store {
   // Clientes
   createCliente(data: { nome: string; whatsapp: string; email?: string | null }): Promise<Cliente>;
-  listClientes(): Promise<Cliente[]>;
+  listClientes(limit?: number, offset?: number): Promise<Cliente[]>;
   getCliente(id: string): Promise<Cliente | null>;
   updateCliente(id: string, data: { nome: string; whatsapp: string; email?: string | null }): Promise<Cliente | null>;
   deleteCliente(id: string): Promise<boolean>;
@@ -93,11 +119,20 @@ export interface Store {
   createCobranca(data: Omit<Cobranca, 'id' | 'createdAt'>): Promise<Cobranca>;
   getCobranca(id: string): Promise<Cobranca | null>;
   getCobrancaByToken(token: string): Promise<Cobranca | null>;
-  listCobrancas(filter?: { status?: ChargeStatus; clienteId?: string; mes?: string }): Promise<Cobranca[]>;
+  listCobrancas(filter?: { status?: ChargeStatus; clienteId?: string; mes?: string; limit?: number; offset?: number }): Promise<Cobranca[]>;
   updateCobranca(id: string, patch: Partial<Pick<Cobranca, 'status' | 'paidAt' | 'paidConfirmedBy' | 'receiptText' | 'claimedAt'>>): Promise<Cobranca | null>;
-  // Idempotência (A22): POST /v1/cobrancas com Idempotency-Key.
-  getIdempotencyResponse(key: string): Promise<Cobranca | null>;
-  saveIdempotencyResponse(key: string, cobranca: Cobranca): Promise<void>;
+  /** Transição condicional de status: só aplica se o status atual estiver
+   *  em `from` (UPDATE ... WHERE status IN (...)). Null = perdeu a corrida. */
+  transitionCobranca(
+    id: string,
+    from: ChargeStatus[],
+    patch: Partial<Pick<Cobranca, 'status' | 'paidAt' | 'paidConfirmedBy' | 'receiptText' | 'claimedAt'>>,
+  ): Promise<Cobranca | null>;
+  createChargeAtomic(input: CreateChargeAtomicInput): Promise<CreateChargeAtomicResult>;
+  /** Null = a cobrança já não estava confirmável (confirmação dupla). */
+  confirmChargeAtomic(
+    input: ConfirmChargeAtomicInput,
+  ): Promise<{ confirmed: Cobranca; next: Cobranca | null } | null>;
   // Lembretes
   scheduleReminders(cobrancaId: string, schedule: Record<string, string>): Promise<Lembrete[]>;
   listDueReminders(nowISO: string): Promise<Lembrete[]>;
@@ -120,7 +155,7 @@ export class MemoryStore implements Store {
   cobrancas = new Map<string, Cobranca>();
   lembretes = new Map<string, Lembrete>();
   eventos: Evento[] = [];
-  idempotency = new Map<string, Cobranca>();
+  idempotency = new Map<string, { cobranca: Cobranca; bodyHash: string }>();
 
   async createCliente(data: { nome: string; whatsapp: string; email?: string | null }): Promise<Cliente> {
     const cliente: Cliente = { id: randomUUID(), createdAt: nowISO(), ...data };
@@ -128,8 +163,10 @@ export class MemoryStore implements Store {
     return cliente;
   }
 
-  async listClientes(): Promise<Cliente[]> {
-    return [...this.clientes.values()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  async listClientes(limit = 1000, offset = 0): Promise<Cliente[]> {
+    return [...this.clientes.values()]
+      .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'))
+      .slice(offset, offset + limit);
   }
 
   async getCliente(id: string): Promise<Cliente | null> {
@@ -176,12 +213,15 @@ export class MemoryStore implements Store {
     return null;
   }
 
-  async listCobrancas(filter: { status?: ChargeStatus; clienteId?: string; mes?: string } = {}): Promise<Cobranca[]> {
+  async listCobrancas(filter: { status?: ChargeStatus; clienteId?: string; mes?: string; limit?: number; offset?: number } = {}): Promise<Cobranca[]> {
+    const limit = filter.limit ?? 1000;
+    const offset = filter.offset ?? 0;
     return [...this.cobrancas.values()]
       .filter((c) => (!filter.status || c.status === filter.status) &&
         (!filter.clienteId || c.clienteId === filter.clienteId) &&
         (!filter.mes || c.vencimento.startsWith(filter.mes)))
-      .sort((a, b) => a.vencimento.localeCompare(b.vencimento));
+      .sort((a, b) => a.vencimento.localeCompare(b.vencimento))
+      .slice(offset, offset + limit);
   }
 
   async updateCobranca(id: string, patch: Partial<Pick<Cobranca, 'status' | 'paidAt' | 'paidConfirmedBy' | 'receiptText' | 'claimedAt'>>): Promise<Cobranca | null> {
@@ -192,12 +232,104 @@ export class MemoryStore implements Store {
     return updated;
   }
 
-  async getIdempotencyResponse(key: string): Promise<Cobranca | null> {
-    return this.idempotency.get(key) ?? null;
+  async transitionCobranca(
+    id: string,
+    from: ChargeStatus[],
+    patch: Partial<Pick<Cobranca, 'status' | 'paidAt' | 'paidConfirmedBy' | 'receiptText' | 'claimedAt'>>,
+  ): Promise<Cobranca | null> {
+    // Sem await entre checar e gravar: atômico no event loop.
+    const existing = this.cobrancas.get(id);
+    if (!existing || !from.includes(existing.status)) return null;
+    const updated = { ...existing, ...patch };
+    this.cobrancas.set(id, updated);
+    return updated;
   }
 
-  async saveIdempotencyResponse(key: string, cobranca: Cobranca): Promise<void> {
-    if (!this.idempotency.has(key)) this.idempotency.set(key, cobranca);
+  async createChargeAtomic(input: CreateChargeAtomicInput): Promise<CreateChargeAtomicResult> {
+    // Corpo síncrono (sem await): nenhuma outra tarefa intercala entre a
+    // checagem da chave e a gravação completa — é a transação da memória.
+    if (input.idempotency) {
+      const existing = this.idempotency.get(input.idempotency.key);
+      if (existing) {
+        return existing.bodyHash === input.idempotency.bodyHash
+          ? { kind: 'replay', cobranca: existing.cobranca }
+          : { kind: 'conflict' };
+      }
+    }
+    const cobranca: Cobranca = { id: randomUUID(), createdAt: nowISO(), ...input.data };
+    this.cobrancas.set(cobranca.id, cobranca);
+    for (const [tipo, scheduledAt] of Object.entries(input.reminders)) {
+      const lembrete: Lembrete = {
+        id: randomUUID(),
+        cobrancaId: cobranca.id,
+        tipo: tipo as Lembrete['tipo'],
+        scheduledAt,
+        status: 'pendente',
+        attempts: 0,
+      };
+      this.lembretes.set(lembrete.id, lembrete);
+    }
+    this.eventos.push({
+      id: randomUUID(),
+      tipo: 'cobranca.criada',
+      cobrancaId: cobranca.id,
+      payload: input.eventoPayload,
+      createdAt: nowISO(),
+    });
+    if (input.idempotency) {
+      this.idempotency.set(input.idempotency.key, {
+        cobranca,
+        bodyHash: input.idempotency.bodyHash,
+      });
+    }
+    return { kind: 'created', cobranca };
+  }
+
+  async confirmChargeAtomic(
+    input: ConfirmChargeAtomicInput,
+  ): Promise<{ confirmed: Cobranca; next: Cobranca | null } | null> {
+    // Corpo síncrono: transição condicional + eventos + recorrência juntos.
+    const existing = this.cobrancas.get(input.id);
+    const confirmable: ChargeStatus[] = ['aguardando_confirmacao', 'a_receber', 'atrasada'];
+    if (!existing || !confirmable.includes(existing.status)) return null;
+    const confirmed: Cobranca = {
+      ...existing,
+      status: 'recebida',
+      paidAt: input.paidAt,
+      paidConfirmedBy: input.confirmedBy,
+    };
+    this.cobrancas.set(input.id, confirmed);
+    this.eventos.push({
+      id: randomUUID(),
+      tipo: 'pagamento.confirmado',
+      cobrancaId: input.id,
+      payload: { confirmedBy: input.confirmedBy, amountCents: input.amountCents },
+      createdAt: nowISO(),
+    });
+    let next: Cobranca | null = null;
+    if (input.next) {
+      next = { id: randomUUID(), createdAt: nowISO(), ...input.next.data };
+      this.cobrancas.set(next.id, next);
+      for (const [tipo, scheduledAt] of Object.entries(input.next.reminders)) {
+        const lembrete: Lembrete = {
+          id: randomUUID(),
+          cobrancaId: next.id,
+          tipo: tipo as Lembrete['tipo'],
+          scheduledAt,
+          status: 'pendente',
+          attempts: 0,
+        };
+        this.lembretes.set(lembrete.id, lembrete);
+      }
+      this.eventos.push({
+        id: randomUUID(),
+        tipo: 'cobranca.criada',
+        cobrancaId: next.id,
+        payload: { recorrenciaDe: input.id, vencimento: next.vencimento },
+        createdAt: nowISO(),
+      });
+    }
+    return { confirmed, next };
   }
 
   async scheduleReminders(cobrancaId: string, schedule: Record<string, string>): Promise<Lembrete[]> {

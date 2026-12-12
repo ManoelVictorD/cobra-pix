@@ -14,13 +14,21 @@ export interface WhatsAppProvider {
   send(to: string, text: string): Promise<void>;
 }
 
-/** Normaliza o WhatsApp para E.164 brasileiro: só dígitos, com DDI 55. */
+/**
+ * Normaliza o WhatsApp para E.164 brasileiro: só dígitos, com DDI 55.
+ * Gap 6.5: 10–11 dígitos é número LOCAL (DDD + número) — inclusive DDD 55,
+ * que antes era confundido com DDI e mandava para o destinatário errado.
+ * 12–13 dígitos só é aceito já com DDI 55.
+ */
 export function normalizePhone(raw: string): string {
   const digits = raw.replace(/\D/g, '');
-  if (digits.length < 10 || digits.length > 13) {
-    throw new Error('WhatsApp inválido: esperado DDD + número (ex.: 31999999999)');
+  if (digits.length === 10 || digits.length === 11) {
+    return `55${digits}`;
   }
-  return digits.startsWith('55') ? digits : `55${digits}`;
+  if ((digits.length === 12 || digits.length === 13) && digits.startsWith('55')) {
+    return digits;
+  }
+  throw new Error('WhatsApp inválido: esperado DDD + número (ex.: 31999999999)');
 }
 
 export interface ProviderOptions {
@@ -94,6 +102,10 @@ export class CloudApiProvider implements WhatsAppProvider {
         'Cloud API não configurada: defina WHATSAPP_CLOUD_TOKEN e WHATSAPP_PHONE_NUMBER_ID (ver docs/whatsapp-evolucao.md)',
       );
     }
+    // O id vai interpolado na URL: só dígitos (gap 6.5).
+    if (!/^\d{5,20}$/.test(phoneNumberId)) {
+      throw new Error('WHATSAPP_PHONE_NUMBER_ID inválido: esperado só dígitos');
+    }
   }
 
   async send(to: string, text: string): Promise<void> {
@@ -111,6 +123,8 @@ export class CloudApiProvider implements WhatsAppProvider {
           type: 'text',
           text: { body: text },
         }),
+        // Timeout (gap 6.5): a Cloud API travada não trava a régua.
+        signal: AbortSignal.timeout(15_000),
       },
     );
     if (!res.ok) {

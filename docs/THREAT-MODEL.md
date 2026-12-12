@@ -223,3 +223,29 @@ dados — o backup é responsabilidade do operador (cron no host).
 ## Correção — baseline v2.7 (2026-12-10, auditoria dupla)
 
 - **A32 (Node 22 → 24.24.0):** `Dockerfile` com `node:24.24.0-alpine` fixado por digest no estágio web-build (`sha256:0b019592…`) e `node:24.24.0-bookworm-slim` fixado por digest nos estágios server-build e runtime (`sha256:115c0283…`, ambos verificados na API do Docker Hub em 10/12/2026); CI (`node-version: 24.24.0`), `engines` (`>=24.24.0` em `package.json`, `web/package.json` e nos dois lockfiles). A base Node 22 estava abaixo do mínimo novo 22.24.0 (digests pinados eram de imagem anterior ao release de segurança de 09/dez/2026, 17 CVEs).
+## Correções — auditoria 12/12, passadas 3/4 (frente 1, subconjunto B)
+
+- **Gap 6.1 (importante):** poda oportunista + teto de entradas nos três
+  mapas em memória (rate limit por IP, tentativas de login, sessões) —
+  muitos IPs/e-mails distintos não fazem a memória crescer sem limite.
+- **Gap 6.2 (importante):** criação de cobrança atômica (cobrança +
+  lembretes + evento + chave de idempotência com hash do corpo numa
+  transação; mesma chave com corpo diferente = 409; corrida com a mesma
+  chave desfaz a duplicata) e confirmação com transição condicional
+  atômica (confirmação dupla não cria recorrência duplicada). Migração
+  003 adiciona `body_hash` em `idempotency_keys`.
+- **Gap 6.3 (importante):** portal `paid` responde a visão enxuta (sem
+  `portalToken`/`clienteId`/`paidConfirmedBy`) e só aceita a transição a
+  partir de `a_receber`/`atrasada` — repetição é 409, sem sobrescrever o
+  comprovante nem gerar evento novo.
+- **Gap 6.4 (melhoria):** login verifica Argon2 sempre (hash descartável
+  quando o e-mail não é o do admin — sem enumeração por timing);
+  e-mail/senha com teto de tamanho no schema.
+- **Gap 6.5 (melhoria):** `parseBRLToCents` com regex estrita pt-BR
+  (`""`/`R$`/`1e3`/`0x10` rejeitados); chave Pix validada em bytes e erro
+  de configuração Pix vira 400 orientado (não 500); `normalizePhone`
+  distingue DDD 55 local de DDI 55; Cloud API com timeout e
+  `phoneNumberId` só dígitos; senha efêmera gravada com criação exclusiva
+  (sem seguir symlink).
+- **Listas paginadas:** clientes/cobranças com `limit`/`offset` validados
+  (teto 1.000 por página; CSV limitado a 10.000 linhas).

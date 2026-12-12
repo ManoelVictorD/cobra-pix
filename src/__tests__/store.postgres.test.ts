@@ -33,37 +33,76 @@ describe.skipIf(!enabled)('PostgresStore (integração)', () => {
     expect(rows.map((r) => r.table_name).sort()).toEqual(['clientes', 'cobrancas', 'eventos', 'idempotency_keys', 'lembretes']);
   });
 
-  it('idempotência: mesma chave devolve a cobrança original (Postgres)', async () => {
+  it('idempotência atômica: mesma chave+corpo devolve a original; corpo diferente é conflito (Postgres)', async () => {
     const cliente = await store.createCliente({ nome: 'Idem PG', whatsapp: '31977777777' });
+    const input = {
+      data: {
+        clienteId: cliente.id,
+        descricao: 'Teste idempotência',
+        amountCents: 1000,
+        vencimento: '2026-12-06',
+        frequencia: 'avulsa' as const,
+        status: 'a_receber' as const,
+        brcode: '000201010212...',
+        portalToken: 'token-idem-1234567890abcdef',
+      },
+      reminders: reminderSchedule('2026-12-06'),
+      eventoPayload: { clienteId: cliente.id },
+      idempotency: { key: 'chave-pg-1', bodyHash: 'hash-corpo-1' },
+    };
+    const first = await store.createChargeAtomic(input);
+    expect(first.kind).toBe('created');
+    const replay = await store.createChargeAtomic(input);
+    expect(replay.kind).toBe('replay');
+    if (first.kind !== 'conflict' && replay.kind !== 'conflict') {
+      expect(replay.cobranca.id).toBe(first.cobranca.id);
+    }
+    const conflict = await store.createChargeAtomic({
+      ...input,
+      data: { ...input.data, portalToken: 'token-idem-abcdef1234567890' },
+      idempotency: { key: 'chave-pg-1', bodyHash: 'hash-corpo-2' },
+    });
+    expect(conflict.kind).toBe('conflict');
+  });
+
+  it('confirmação atômica: segunda confirmação não cria recorrência duplicada (Postgres)', async () => {
+    const cliente = await store.createCliente({ nome: 'Confirm PG', whatsapp: '31966666666' });
     const cobranca = await store.createCobranca({
       clienteId: cliente.id,
-      descricao: 'Teste idempotência',
-      amountCents: 1000,
+      descricao: 'Mensalidade PG',
+      amountCents: 5000,
       vencimento: '2026-12-06',
-      frequencia: 'avulsa',
-      status: 'a_receber',
+      frequencia: 'mensal',
+      status: 'aguardando_confirmacao',
       brcode: '000201010212...',
-      portalToken: 'token-idem-1234567890abcdef',
+      portalToken: 'token-confirm-1234567890ab',
     });
-    await store.saveIdempotencyResponse('chave-pg-1', cobranca);
-    const replay = await store.getIdempotencyResponse('chave-pg-1');
-    expect(replay?.id).toBe(cobranca.id);
-    expect(replay?.descricao).toBe('Teste idempotência');
-    // Segunda gravação com outra cobrança não sobrescreve a original.
-    const outra = await store.createCobranca({
-      clienteId: cliente.id,
-      descricao: 'Outra cobrança',
-      amountCents: 2000,
-      vencimento: '2026-12-06',
-      frequencia: 'avulsa',
-      status: 'a_receber',
-      brcode: '000201010212...',
-      portalToken: 'token-idem-abcdef1234567890',
-    });
-    await store.saveIdempotencyResponse('chave-pg-1', outra);
-    const replay2 = await store.getIdempotencyResponse('chave-pg-1');
-    expect(replay2?.id).toBe(cobranca.id);
-    expect(await store.getIdempotencyResponse('chave-inexistente')).toBeNull();
+    const confirmInput = {
+      id: cobranca.id,
+      paidAt: new Date().toISOString(),
+      confirmedBy: 'admin@cobra-pix.local',
+      amountCents: 5000,
+      next: {
+        data: {
+          clienteId: cliente.id,
+          descricao: 'Mensalidade PG',
+          amountCents: 5000,
+          vencimento: '2027-01-06',
+          frequencia: 'mensal' as const,
+          status: 'a_receber' as const,
+          brcode: '000201010212...',
+          portalToken: 'token-confirm-abcdef123456',
+        },
+        reminders: reminderSchedule('2027-01-06'),
+      },
+    };
+    const first = await store.confirmChargeAtomic(confirmInput);
+    expect(first?.confirmed.status).toBe('recebida');
+    expect(first?.next?.vencimento).toBe('2027-01-06');
+    const second = await store.confirmChargeAtomic(confirmInput);
+    expect(second).toBeNull();
+    const todas = await store.listCobrancas({ clienteId: cliente.id });
+    expect(todas).toHaveLength(2);
   });
 
   it('cobrança -> lembretes agendados (4) -> cron encontra os devidos', async () => {

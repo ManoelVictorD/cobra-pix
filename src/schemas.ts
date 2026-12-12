@@ -29,8 +29,10 @@ export const cobrancaSchema = z.object({
 });
 
 export const loginSchema = z.object({
-  email: z.string().trim().email('E-mail inválido'),
-  password: z.string().min(1, 'Senha é obrigatória'),
+  email: z.string().trim().email('E-mail inválido').max(160),
+  // Teto de tamanho (gap 6.4): senha gigante não vai ao Argon2 nem vira
+  // chave eterna no limitador.
+  password: z.string().min(1, 'Senha é obrigatória').max(128),
 });
 
 export const paidClaimSchema = z.object({
@@ -46,6 +48,14 @@ export const listCobrancasQuerySchema = z.object({
     const m = Number(v.slice(5, 7));
     return m >= 1 && m <= 12;
   }, 'mes deve ter mês entre 01 e 12').optional(),
+  limit: z.coerce.number().int().min(1).max(1000).optional().default(1000),
+  offset: z.coerce.number().int().min(0).max(1_000_000).optional().default(0),
 });
 
 export const portalTokenParam = z.string().regex(/^[0-9a-f]{32}$/, 'Token inválido');
+
+/** Paginação limitada das listas (nunca devolve a tabela inteira). */
+export const paginationQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(1000).optional().default(1000),
+  offset: z.coerce.number().int().min(0).max(1_000_000).optional().default(0),
+});

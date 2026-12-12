@@ -20,7 +20,7 @@
  * assinatura HMAC a verificar; a v2 com PSP deve exigir webhook assinado.
  */
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import fastifyHelmet from '@fastify/helmet';
 import fastifyStatic from '@fastify/static';
 import { existsSync } from 'node:fs';
@@ -30,10 +30,10 @@ import QRCode from 'qrcode';
 import { z } from 'zod';
 import { buildBrCode } from './brcode.js';
 import type { AppConfig } from './config.js';
-import { LoginRateLimiter, SESSION_COOKIE, SessionStore, verifyAdminPassword } from './auth.js';
+import { DUMMY_PASSWORD_HASH, LoginRateLimiter, SESSION_COOKIE, SessionStore, verifyAdminPassword } from './auth.js';
 import { reminderSchedule, chargeTxid } from './services/billing.js';
 import { confirmPayment } from './services/payments.js';
-import { cobrancaSchema, clienteSchema, listCobrancasQuerySchema, loginSchema, paidClaimSchema, portalTokenParam, uuidParam } from './schemas.js';
+import { cobrancaSchema, clienteSchema, listCobrancasQuerySchema, loginSchema, paginationQuerySchema, paidClaimSchema, portalTokenParam, uuidParam } from './schemas.js';
 import { RateLimiter } from './rateLimit.js';
 import type { Cobranca, Store } from './store.js';
 import { newPortalToken } from './store.js';
@@ -74,12 +74,11 @@ function parseUuidParam(reply: FastifyReply, value: string): string | null {
 
 /**
  * Chave de idempotência (A22): `Idempotency-Key` opcional em POST /v1/cobrancas.
- * Formato: 1–128 caracteres [A-Za-z0-9_-]. Chave repetida devolve a cobrança
- * original (201) sem criar outra. Sem a chave, o comportamento é o atual
- * (cada POST cria uma cobrança). Corrida simultânea com a mesma chave pode
- * criar duplicata (check-then-store sem transação) — o caso real (duplo
- * clique / retry de rede, sequencial) está coberto; o painel também trava
- * o botão durante o envio.
+ * Formato: 1–128 caracteres [A-Za-z0-9_-]. Chave repetida com o MESMO
+ * corpo devolve a cobrança original (201) sem criar outra; mesma chave
+ * com corpo diferente é 409 (hash do corpo, gap 6.2). A criação é atômica
+ * (cobrança + lembretes + evento + chave numa transação), inclusive sob
+ * corrida simultânea. Sem a chave, cada POST cria uma cobrança.
  */
 function parseIdempotencyKey(request: FastifyRequest, reply: FastifyReply): string | undefined | null {
   const raw = request.headers['idempotency-key'];
@@ -195,9 +194,14 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         .code(429)
         .send({ error: 'Muitas tentativas. Tente novamente em 15 minutos.' });
     }
-    const ok =
-      parsed.data.email.toLowerCase() === config.adminEmail.toLowerCase() &&
-      (await verifyAdminPassword(config.adminPasswordHash, parsed.data.password));
+    // Timing (gap 6.4): verifica a senha SEMPRE (hash descartável quando
+    // o e-mail não é o do admin) — o tempo não denuncia se o e-mail existe.
+    const emailOk = parsed.data.email.toLowerCase() === config.adminEmail.toLowerCase();
+    const passwordOk = await verifyAdminPassword(
+      emailOk ? config.adminPasswordHash : DUMMY_PASSWORD_HASH,
+      parsed.data.password,
+    );
+    const ok = emailOk && passwordOk;
     if (!ok) {
       loginLimiter.recordFailure(key);
       return reply.code(401).send({ error: 'E-mail ou senha inválidos' });
@@ -231,7 +235,11 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     return reply.code(201).send(cliente);
   });
 
-  app.get('/v1/clientes', async () => store.listClientes());
+  app.get('/v1/clientes', async (request, reply) => {
+    const parsed = paginationQuerySchema.safeParse(request.query);
+    if (!parsed.success) return badRequest(reply, 'Consulta inválida');
+    return store.listClientes(parsed.data.limit, parsed.data.offset);
+  });
 
   app.get('/v1/clientes/:id', async (request, reply) => {
     const id = parseUuidParam(reply, (request.params as { id: string }).id);
@@ -273,40 +281,57 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   app.post('/v1/cobrancas', async (request, reply) => {
     const idemKey = parseIdempotencyKey(request, reply);
     if (idemKey === null) return;
-    if (idemKey) {
-      const replay = await store.getIdempotencyResponse(idemKey);
-      if (replay) return reply.code(201).send(replay);
-    }
     const parsed = parseBody(cobrancaSchema, request.body);
     if (!parsed.ok) return badRequest(reply, parsed.error);
     if (!assertPixConfigured(reply)) return;
     const cliente = await store.getCliente(parsed.data.clienteId);
     if (!cliente) return reply.code(404).send({ error: 'Cliente não encontrado' });
     const txid = chargeTxid(`${Date.now()}-${randomBytes(4).toString('hex')}`);
-    const cobranca = await store.createCobranca({
-      clienteId: parsed.data.clienteId,
-      descricao: parsed.data.descricao,
-      amountCents: parsed.data.amountCents,
-      vencimento: parsed.data.vencimento,
-      frequencia: parsed.data.frequencia,
-      status: 'a_receber',
-      brcode: buildBrCode({
+    let brcode: string;
+    try {
+      brcode = buildBrCode({
         pixKey: config.pixKey,
         receiverName: config.pixReceiverName,
         city: config.pixCity,
         amountCents: parsed.data.amountCents,
         txid,
-      }),
-      portalToken: newPortalToken(),
+      });
+    } catch {
+      // Chave/nome/cidade Pix inválidos são erro de configuração do
+      // operador (400 com orientação), nunca 500 (gap 6.5).
+      return badRequest(
+        reply,
+        'Configuração Pix inválida: confira PIX_KEY (até 77 bytes), PIX_RECEIVER_NAME e PIX_CITY no .env.',
+      );
+    }
+    // Criação atômica (gap 6.2): cobrança + lembretes + evento + chave de
+    // idempotência (com hash do corpo) numa transação só.
+    const bodyHash = createHash('sha256').update(JSON.stringify(parsed.data)).digest('hex');
+    const result = await store.createChargeAtomic({
+      data: {
+        clienteId: parsed.data.clienteId,
+        descricao: parsed.data.descricao,
+        amountCents: parsed.data.amountCents,
+        vencimento: parsed.data.vencimento,
+        frequencia: parsed.data.frequencia,
+        status: 'a_receber',
+        brcode,
+        portalToken: newPortalToken(),
+      },
+      reminders: reminderSchedule(parsed.data.vencimento),
+      eventoPayload: {
+        clienteId: parsed.data.clienteId,
+        amountCents: parsed.data.amountCents,
+        vencimento: parsed.data.vencimento,
+      },
+      idempotency: idemKey ? { key: idemKey, bodyHash } : undefined,
     });
-    await store.scheduleReminders(cobranca.id, reminderSchedule(cobranca.vencimento));
-    await store.addEvento('cobranca.criada', cobranca.id, {
-      clienteId: cobranca.clienteId,
-      amountCents: cobranca.amountCents,
-      vencimento: cobranca.vencimento,
-    });
-    if (idemKey) await store.saveIdempotencyResponse(idemKey, cobranca);
-    return reply.code(201).send(cobranca);
+    if (result.kind === 'conflict') {
+      return reply
+        .code(409)
+        .send({ error: 'Idempotency-Key já usada com um corpo diferente' });
+    }
+    return reply.code(201).send(result.cobranca);
   });
 
   app.get('/v1/cobrancas', async (request, reply) => {
@@ -320,6 +345,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       status: query.status,
       clienteId: query.clienteId,
       mes: query.mes,
+      limit: query.limit,
+      offset: query.offset,
     });
   });
 
@@ -340,7 +367,14 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     if (cobranca.status === 'recebida') {
       return reply.code(400).send({ error: 'Cobrança já recebida não pode ser cancelada' });
     }
-    const updated = await store.updateCobranca(cobranca.id, { status: 'cancelada' });
+    const updated = await store.transitionCobranca(
+      cobranca.id,
+      ['a_receber', 'atrasada', 'aguardando_confirmacao'],
+      { status: 'cancelada' },
+    );
+    if (!updated) {
+      return reply.code(409).send({ error: 'A cobrança mudou de status — recarregue e tente de novo' });
+    }
     await store.addEvento('cobranca.cancelada', cobranca.id, {});
     return updated;
   });
@@ -358,14 +392,18 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       cobranca,
       (request as AuthedRequest).sessionEmail ?? config.adminEmail,
     );
+    if (!result) {
+      // Confirmação simultânea: outra requisição venceu a transição.
+      return reply.code(409).send({ error: 'A cobrança já foi confirmada' });
+    }
     return { ...result.confirmed, proximaCobranca: result.next };
   });
 
   app.get('/v1/dashboard', async () => store.dashboardSummary(now().toISOString()));
 
   app.get('/v1/cobrancas.csv', async (_request, reply) => {
-    const cobrancas = await store.listCobrancas();
-    const clientes = new Map((await store.listClientes()).map((c): [string, string] => [c.id, c.nome]));
+    const cobrancas = await store.listCobrancas({ limit: 10_000 });
+    const clientes = new Map((await store.listClientes(10_000)).map((c): [string, string] => [c.id, c.nome]));
     const escape = (v: string) => {
       // Neutraliza injeção de fórmula (CSV injection): um campo que começa
       // com = + - @ (ou tab/CR) é avaliado como fórmula pelo Excel mesmo
@@ -419,15 +457,29 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     if (cobranca.status === 'cancelada') {
       return reply.code(400).send({ error: 'Esta cobrança foi cancelada' });
     }
-    const updated = await store.updateCobranca(cobranca.id, {
-      status: 'aguardando_confirmacao',
-      receiptText: parsed.data.receiptText ?? null,
-      claimedAt: now().toISOString(),
-    });
+    // Gap 6.3: só a transição a_receber/atrasada -> aguardando_confirmacao
+    // é aceita (condicional). Repetição não sobrescreve o comprovante nem
+    // gera evento novo: 409. A resposta é a portalView enxuta do GET —
+    // nunca a cobrança inteira (portalToken/clienteId não vazam).
+    const updated = await store.transitionCobranca(
+      cobranca.id,
+      ['a_receber', 'atrasada'],
+      {
+        status: 'aguardando_confirmacao',
+        receiptText: parsed.data.receiptText ?? null,
+        claimedAt: now().toISOString(),
+      },
+    );
+    if (!updated) {
+      return reply
+        .code(409)
+        .send({ error: 'O pagamento já foi informado e aguarda confirmação' });
+    }
     await store.addEvento('pagamento.reivindicado', cobranca.id, {
       temComprovante: Boolean(parsed.data.receiptText),
     });
-    return updated;
+    const cliente = await store.getCliente(updated.clienteId);
+    return portalView(updated, cliente?.nome ?? 'Cliente');
   });
 
   // --- Front-end (painel + portal) -------------------------------------------

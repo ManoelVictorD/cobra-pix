@@ -23,8 +23,28 @@ export const SESSION_COOKIE = 'cobra_session';
 
 export class SessionStore {
   private sessions = new Map<string, Session>();
+  private static readonly MAX_SESSIONS = 1_000;
+
+  /** Quantidade de sessões vivas (testes/observabilidade). */
+  get size(): number {
+    return this.sessions.size;
+  }
+
+  private prune(now: number): void {
+    // Gap 6.1: sessão expirada sai mesmo sem ser apresentada de novo;
+    // teto de sessões com remoção da mais antiga.
+    for (const [token, session] of this.sessions) {
+      if (session.expiresAt < now) this.sessions.delete(token);
+    }
+    while (this.sessions.size >= SessionStore.MAX_SESSIONS) {
+      const oldest = this.sessions.keys().next().value;
+      if (oldest === undefined) break;
+      this.sessions.delete(oldest);
+    }
+  }
 
   create(email: string): { token: string; session: Session } {
+    this.prune(Date.now());
     const token = randomBytes(32).toString('hex');
     const session: Session = {
       email,
@@ -51,10 +71,19 @@ export class SessionStore {
   }
 }
 
+/**
+ * Hash Argon2id descartável (sal/hash zerados, parâmetros padrão) usado
+ * para gastar o MESMO tempo de verificação quando o e-mail não é o do
+ * admin ou não há hash configurado — sem ele, o tempo de resposta
+ * denunciava se o e-mail existia (gap 6.4, enumeração por timing).
+ */
+export const DUMMY_PASSWORD_HASH =
+  '$argon2id$v=19$m=65536,t=3,p=4$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+
 export async function verifyAdminPassword(hash: string, password: string): Promise<boolean> {
-  if (!hash) return false;
   try {
-    return await argon2.verify(hash, password);
+    const ok = await argon2.verify(hash || DUMMY_PASSWORD_HASH, password);
+    return Boolean(hash) && ok;
   } catch {
     return false;
   }
@@ -81,6 +110,31 @@ export class LoginRateLimiter {
   readonly firstBlockMs = 15 * 60 * 1000;
   readonly repeatBlockMs = 60 * 60 * 1000;
 
+  /** Quantidade de chaves rastreadas (testes/observabilidade). */
+  get size(): number {
+    return this.attempts.size;
+  }
+
+  /**
+   * Poda oportunista (gap 6.1): entrada sem bloqueio vigente, sem falha
+   * na janela e sem bloqueio na última hora é esquecida — 1 falha por
+   * e-mail inventado não fica para sempre. Teto com remoção da mais antiga.
+   */
+  private prune(now: number): void {
+    for (const [key, entry] of this.attempts) {
+      const idle =
+        now >= entry.blockedUntil &&
+        entry.failures.every((t) => now - t >= this.windowMs) &&
+        now - entry.lastBlockAt >= 60 * 60 * 1000;
+      if (idle) this.attempts.delete(key);
+    }
+    while (this.attempts.size >= 10_000) {
+      const oldest = this.attempts.keys().next().value;
+      if (oldest === undefined) break;
+      this.attempts.delete(oldest);
+    }
+  }
+
   /** Retorna true se a tentativa é permitida; false se bloqueada. */
   check(key: string, now = Date.now()): boolean {
     const entry = this.attempts.get(key);
@@ -102,6 +156,7 @@ export class LoginRateLimiter {
   }
 
   recordFailure(key: string, now = Date.now()): void {
+    this.prune(now);
     let entry = this.attempts.get(key);
     if (!entry) {
       entry = { failures: [], blockedUntil: 0, lastBlockAt: 0, blocks: 0 };

@@ -7,7 +7,8 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Pool } from 'pg';
 import type {
-  ChargeStatus, Cliente, Cobranca, DashboardSummary, Evento, Lembrete, Store,
+  ChargeStatus, Cliente, Cobranca, ConfirmChargeAtomicInput, CreateChargeAtomicInput,
+  CreateChargeAtomicResult, DashboardSummary, Evento, Lembrete, Store,
 } from './store.js';
 
 export const MIGRATION_001 = readFileSync(
@@ -20,9 +21,15 @@ export const MIGRATION_002 = readFileSync(
   'utf8',
 );
 
+export const MIGRATION_003 = readFileSync(
+  join(dirname(fileURLToPath(import.meta.url)), '..', 'migrations', '003_idempotency_body_hash.sql'),
+  'utf8',
+);
+
 export async function runMigrations(pool: Pool): Promise<void> {
   await pool.query(MIGRATION_001);
   await pool.query(MIGRATION_002);
+  await pool.query(MIGRATION_003);
 }
 
 type CobrancaRow = {
@@ -81,9 +88,10 @@ export class PostgresStore implements Store {
     return { id: r.id, nome: r.nome, whatsapp: r.whatsapp, email: r.email, createdAt: new Date(r.created_at).toISOString() };
   }
 
-  async listClientes(): Promise<Cliente[]> {
+  async listClientes(limit = 1000, offset = 0): Promise<Cliente[]> {
     const { rows } = await this.pool.query(
-      'SELECT id, nome, whatsapp, email, created_at FROM clientes ORDER BY nome',
+      'SELECT id, nome, whatsapp, email, created_at FROM clientes ORDER BY nome LIMIT $1 OFFSET $2',
+      [limit, offset],
     );
     return rows.map((r) => ({ id: r.id, nome: r.nome, whatsapp: r.whatsapp, email: r.email, createdAt: new Date(r.created_at).toISOString() }));
   }
@@ -133,14 +141,18 @@ export class PostgresStore implements Store {
     return rows[0] ? mapCobranca(rows[0]) : null;
   }
 
-  async listCobrancas(filter: { status?: ChargeStatus; clienteId?: string; mes?: string } = {}): Promise<Cobranca[]> {
+  async listCobrancas(filter: { status?: ChargeStatus; clienteId?: string; mes?: string; limit?: number; offset?: number } = {}): Promise<Cobranca[]> {
     const conditions: string[] = [];
     const params: unknown[] = [];
     if (filter.status) { params.push(filter.status); conditions.push(`status = $${params.length}`); }
     if (filter.clienteId) { params.push(filter.clienteId); conditions.push(`cliente_id = $${params.length}`); }
     if (filter.mes) { params.push(`${filter.mes}%`); conditions.push(`vencimento::text LIKE $${params.length}`); }
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
-    const { rows } = await this.pool.query(`SELECT * FROM cobrancas ${where} ORDER BY vencimento`, params);
+    params.push(filter.limit ?? 1000, filter.offset ?? 0);
+    const { rows } = await this.pool.query(
+      `SELECT * FROM cobrancas ${where} ORDER BY vencimento LIMIT $${params.length - 1} OFFSET $${params.length}`,
+      params,
+    );
     return rows.map(mapCobranca);
   }
 
@@ -160,19 +172,153 @@ export class PostgresStore implements Store {
     return rows[0] ? mapCobranca(rows[0]) : null;
   }
 
-  async getIdempotencyResponse(key: string): Promise<Cobranca | null> {
+  async transitionCobranca(
+    id: string,
+    from: ChargeStatus[],
+    patch: Partial<Pick<Cobranca, 'status' | 'paidAt' | 'paidConfirmedBy' | 'receiptText' | 'claimedAt'>>,
+  ): Promise<Cobranca | null> {
+    const sets: string[] = [];
+    const params: unknown[] = [id, from];
+    const push = (col: string, value: unknown) => { params.push(value); sets.push(`${col} = $${params.length}`); };
+    if (patch.status !== undefined) push('status', patch.status);
+    if (patch.paidAt !== undefined) push('paid_at', patch.paidAt);
+    if (patch.paidConfirmedBy !== undefined) push('paid_confirmed_by', patch.paidConfirmedBy);
+    if (patch.receiptText !== undefined) push('receipt_text', patch.receiptText);
+    if (patch.claimedAt !== undefined) push('claimed_at', patch.claimedAt);
+    if (!sets.length) return null;
+    // Transição condicional (gap 6.2): quem perde a corrida não grava nada.
     const { rows } = await this.pool.query(
-      'SELECT c.* FROM cobrancas c JOIN idempotency_keys k ON k.cobranca_id = c.id WHERE k.key = $1',
-      [key],
+      `UPDATE cobrancas SET ${sets.join(', ')} WHERE id = $1 AND status = ANY($2::text[]) RETURNING *`,
+      params,
     );
     return rows[0] ? mapCobranca(rows[0]) : null;
   }
 
-  async saveIdempotencyResponse(key: string, cobranca: Cobranca): Promise<void> {
-    await this.pool.query(
-      'INSERT INTO idempotency_keys (key, cobranca_id) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING',
-      [key, cobranca.id],
-    );
+  async createChargeAtomic(input: CreateChargeAtomicInput): Promise<CreateChargeAtomicResult> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      if (input.idempotency) {
+        const { rows } = await client.query(
+          `SELECT c.*, k.body_hash AS idem_body_hash FROM cobrancas c
+           JOIN idempotency_keys k ON k.cobranca_id = c.id WHERE k.key = $1`,
+          [input.idempotency.key],
+        );
+        if (rows[0]) {
+          await client.query('COMMIT');
+          return rows[0].idem_body_hash === input.idempotency.bodyHash
+            ? { kind: 'replay', cobranca: mapCobranca(rows[0]) }
+            : { kind: 'conflict' };
+        }
+      }
+      const d = input.data;
+      const { rows } = await client.query(
+        `INSERT INTO cobrancas (cliente_id, descricao, amount_cents, vencimento, frequencia, status, brcode, portal_token, paid_at, paid_confirmed_by, receipt_text, claimed_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING *`,
+        [d.clienteId, d.descricao, d.amountCents, d.vencimento, d.frequencia,
+         d.status, d.brcode, d.portalToken, d.paidAt ?? null, d.paidConfirmedBy ?? null,
+         d.receiptText ?? null, d.claimedAt ?? null],
+      );
+      const cobranca = mapCobranca(rows[0]);
+      for (const [tipo, scheduledAt] of Object.entries(input.reminders)) {
+        await client.query(
+          `INSERT INTO lembretes (cobranca_id, tipo, scheduled_at) VALUES ($1, $2, $3)
+           ON CONFLICT (cobranca_id, tipo) DO NOTHING`,
+          [cobranca.id, tipo, scheduledAt],
+        );
+      }
+      await client.query(
+        'INSERT INTO eventos (tipo, cobranca_id, payload) VALUES ($1, $2, $3)',
+        ['cobranca.criada', cobranca.id, JSON.stringify(input.eventoPayload)],
+      );
+      if (input.idempotency) {
+        await client.query(
+          'INSERT INTO idempotency_keys (key, cobranca_id, body_hash) VALUES ($1, $2, $3)',
+          [input.idempotency.key, cobranca.id, input.idempotency.bodyHash],
+        );
+      }
+      await client.query('COMMIT');
+      return { kind: 'created', cobranca };
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      // Corrida com a mesma chave: a transação perdedora desfaz a cobrança
+      // duplicada e devolve a original (ou conflito de corpo).
+      const code = (err as { code?: string }).code;
+      if (code === '23505' && input.idempotency) {
+        const { rows } = await this.pool.query(
+          `SELECT c.*, k.body_hash AS idem_body_hash FROM cobrancas c
+           JOIN idempotency_keys k ON k.cobranca_id = c.id WHERE k.key = $1`,
+          [input.idempotency.key],
+        );
+        if (rows[0]) {
+          return rows[0].idem_body_hash === input.idempotency.bodyHash
+            ? { kind: 'replay', cobranca: mapCobranca(rows[0]) }
+            : { kind: 'conflict' };
+        }
+      }
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  async confirmChargeAtomic(
+    input: ConfirmChargeAtomicInput,
+  ): Promise<{ confirmed: Cobranca; next: Cobranca | null } | null> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const { rows } = await client.query(
+        `UPDATE cobrancas SET status = 'recebida', paid_at = $2, paid_confirmed_by = $3
+         WHERE id = $1 AND status IN ('aguardando_confirmacao', 'a_receber', 'atrasada')
+         RETURNING *`,
+        [input.id, input.paidAt, input.confirmedBy],
+      );
+      if (!rows[0]) {
+        await client.query('ROLLBACK');
+        return null;
+      }
+      const confirmed = mapCobranca(rows[0]);
+      await client.query(
+        'INSERT INTO eventos (tipo, cobranca_id, payload) VALUES ($1, $2, $3)',
+        ['pagamento.confirmado', input.id, JSON.stringify({
+          confirmedBy: input.confirmedBy,
+          amountCents: input.amountCents,
+        })],
+      );
+      let next: Cobranca | null = null;
+      if (input.next) {
+        const d = input.next.data;
+        const inserted = await client.query(
+          `INSERT INTO cobrancas (cliente_id, descricao, amount_cents, vencimento, frequencia, status, brcode, portal_token)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
+          [d.clienteId, d.descricao, d.amountCents, d.vencimento, d.frequencia,
+           d.status, d.brcode, d.portalToken],
+        );
+        next = mapCobranca(inserted.rows[0]);
+        for (const [tipo, scheduledAt] of Object.entries(input.next.reminders)) {
+          await client.query(
+            `INSERT INTO lembretes (cobranca_id, tipo, scheduled_at) VALUES ($1, $2, $3)
+             ON CONFLICT (cobranca_id, tipo) DO NOTHING`,
+            [next.id, tipo, scheduledAt],
+          );
+        }
+        await client.query(
+          'INSERT INTO eventos (tipo, cobranca_id, payload) VALUES ($1, $2, $3)',
+          ['cobranca.criada', next.id, JSON.stringify({
+            recorrenciaDe: input.id,
+            vencimento: next.vencimento,
+          })],
+        );
+      }
+      await client.query('COMMIT');
+      return { confirmed, next };
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw err;
+    } finally {
+      client.release();
+    }
   }
 
   async scheduleReminders(cobrancaId: string, schedule: Record<string, string>): Promise<Lembrete[]> {

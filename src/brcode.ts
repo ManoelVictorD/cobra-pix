@@ -65,8 +65,10 @@ function truncateBytes(value: string, maxBytes: number): string {
 }
 
 export function validateBrCodeInput(input: BrCodeInput): void {
-  if (!input.pixKey || input.pixKey.length > 77) {
-    throw new Error('Chave Pix inválida: deve ter entre 1 e 77 caracteres');
+  // O limite é em BYTES (gap 6.5): chave de 77 caracteres multibyte
+  // estourava o TLV de 99 bytes do campo 26 e virava erro 500.
+  if (!input.pixKey || Buffer.byteLength(input.pixKey, 'utf8') > 77) {
+    throw new Error('Chave Pix inválida: deve ter entre 1 e 77 bytes');
   }
   if (!input.receiverName || input.receiverName.trim().length === 0) {
     throw new Error('Nome do recebedor é obrigatório');

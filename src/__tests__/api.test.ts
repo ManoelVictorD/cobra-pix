@@ -227,17 +227,20 @@ describe('idempotência (A22)', () => {
     const first = await app.inject({ method: 'POST', url: '/v1/cobrancas', headers, payload });
     expect(first.statusCode).toBe(201);
     const firstBody = first.json() as Record<string, unknown>;
-    // Replay com corpo DIFERENTE e a mesma chave: devolve a original, sem criar outra.
-    const second = await app.inject({
+    // Replay com o MESMO corpo: devolve a original, sem criar outra.
+    const second = await app.inject({ method: 'POST', url: '/v1/cobrancas', headers, payload });
+    expect(second.statusCode).toBe(201);
+    const secondBody = second.json() as Record<string, unknown>;
+    expect(secondBody.id).toBe(firstBody.id);
+    expect(secondBody.descricao).toBe('Mensalidade');
+    // Mesma chave com corpo DIFERENTE: conflito 409 (hash do corpo, gap 6.2).
+    const conflict = await app.inject({
       method: 'POST',
       url: '/v1/cobrancas',
       headers,
       payload: { ...payload, descricao: 'Outra descrição', amountCents: 12345 },
     });
-    expect(second.statusCode).toBe(201);
-    const secondBody = second.json() as Record<string, unknown>;
-    expect(secondBody.id).toBe(firstBody.id);
-    expect(secondBody.descricao).toBe('Mensalidade');
+    expect(conflict.statusCode).toBe(409);
     const list = await app.inject({ method: 'GET', url: '/v1/cobrancas', headers: authedHeaders(auth!) });
     const rows = list.json() as Array<Record<string, unknown>>;
     expect(rows.filter((r) => r.id === firstBody.id)).toHaveLength(1);

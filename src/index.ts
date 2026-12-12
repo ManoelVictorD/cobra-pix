@@ -4,7 +4,7 @@
  */
 import 'dotenv/config';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import cron from 'node-cron';
 import { Pool } from 'pg';
@@ -27,7 +27,14 @@ async function main(): Promise<void> {
     adminHash = await hashPassword(ephemeral);
     mkdirSync('./data', { recursive: true });
     const ephemeralPath = join('./data', 'admin-ephemeral-password.txt');
-    writeFileSync(ephemeralPath, `${ephemeral}\n`, { mode: 0o600 });
+    // `wx` + remoção prévia do link/arquivo: nunca segue symlink
+    // pré-plantado nem mantém permissão antiga (mode só vale na criação).
+    try {
+      unlinkSync(ephemeralPath);
+    } catch {
+      // Não existia — segue para a criação exclusiva.
+    }
+    writeFileSync(ephemeralPath, `${ephemeral}\n`, { mode: 0o600, flag: 'wx' });
     console.log(
       `\n[cobra-pix] ADMIN_PASSWORD_HASH ausente (dev): senha efêmera do admin (${config.adminEmail}) gerada em ${ephemeralPath} (modo 0600).\n` +
         'Leia o arquivo para entrar; defina ADMIN_PASSWORD_HASH com `npm run hash-password` para uma senha fixa.\n',
