@@ -147,9 +147,12 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
 
   // --- Rate limit geral (antes da autenticação) ------------------------------
   app.addHook('onRequest', async (request, reply) => {
-    const url = request.url;
-    if (url === '/health') return;
-    const limiter = url.startsWith('/v1/') ? apiLimiter : url.startsWith('/p/') ? portalLimiter : null;
+    // Decisão SEMPRE pela rota casada pelo roteador, nunca pelo prefixo da
+    // URL crua: /%76%31/clientes casa /v1/clientes no Fastify (percent-
+    // decoding) e escapava de auth/CSRF/rate-limit (auditoria 13/12).
+    const route = request.routeOptions?.url ?? '';
+    if (route === '/health') return;
+    const limiter = route.startsWith('/v1/') ? apiLimiter : route.startsWith('/p/') ? portalLimiter : null;
     if (!limiter) return;
     const retryAfter = limiter.check(request.ip);
     if (retryAfter > 0) {
@@ -162,8 +165,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
 
   // --- Auth: sessão por cookie + CSRF -------------------------------------
   app.addHook('onRequest', async (request, reply) => {
-    const url = request.url;
-    if (url.startsWith('/v1/') && url !== '/v1/auth/login') {
+    const route = request.routeOptions?.url ?? '';
+    if (route.startsWith('/v1/') && route !== '/v1/auth/login') {
       const cookieHeader = request.headers.cookie ?? '';
       const token = cookieHeader.split(';').map((c) => c.trim()).find((c) => c.startsWith(`${SESSION_COOKIE}=`))?.slice(SESSION_COOKIE.length + 1);
       const session = sessions.get(token);
@@ -286,7 +289,9 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     if (!assertPixConfigured(reply)) return;
     const cliente = await store.getCliente(parsed.data.clienteId);
     if (!cliente) return reply.code(404).send({ error: 'Cliente não encontrado' });
-    const txid = chargeTxid(`${Date.now()}-${randomBytes(4).toString('hex')}`);
+    // txid: aleatório PRIMEIRO (o timestamp de 13 dígitos consumia o
+    // slice(0,12) e o random nunca entrava — colisão no mesmo ms, 13/12).
+    const txid = chargeTxid(randomBytes(16).toString('hex'));
     let brcode: string;
     try {
       brcode = buildBrCode({
@@ -409,7 +414,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       // com = + - @ (ou tab/CR) é avaliado como fórmula pelo Excel mesmo
       // entre aspas. O prefixo ' (apóstrofo) força o Excel a tratar como
       // texto. Achado do teste adversário (A21, 2026-12-07).
-      const safe = /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
+      const safe = /^[\t\r ]*[=+\-@]/.test(v) ? `'${v}` : v;
       return `"${safe.replace(/"/g, '""')}"`;
     };
     const lines = ['cliente,descricao,valor_centavos,vencimento,status'];
@@ -487,7 +492,11 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   if (existsSync(join(webDist, 'index.html'))) {
     await app.register(fastifyStatic, { root: webDist, prefix: '/' });
     app.setNotFoundHandler((request, reply) => {
-      if (request.url.startsWith('/v1/') || request.url.startsWith('/p/') || request.url === '/health') {
+      // Sem rota casada aqui: normaliza percent-encoding antes de decidir,
+      // para /%76%31/inexistente ser 404 JSON e não o HTML do painel.
+      let pathname = request.url.split('?')[0] ?? '';
+      try { pathname = decodeURIComponent(pathname); } catch { /* mantém cru */ }
+      if (pathname.startsWith('/v1/') || pathname.startsWith('/p/') || pathname === '/health') {
         return reply.code(404).send({ error: 'Rota não encontrada' });
       }
       return reply.sendFile('index.html');

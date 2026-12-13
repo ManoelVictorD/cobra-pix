@@ -120,7 +120,7 @@ export class LoginRateLimiter {
    * na janela e sem bloqueio na última hora é esquecida — 1 falha por
    * e-mail inventado não fica para sempre. Teto com remoção da mais antiga.
    */
-  private prune(now: number): void {
+  private prune(now: number, evict = true): void {
     for (const [key, entry] of this.attempts) {
       const idle =
         now >= entry.blockedUntil &&
@@ -128,17 +128,35 @@ export class LoginRateLimiter {
         now - entry.lastBlockAt >= 60 * 60 * 1000;
       if (idle) this.attempts.delete(key);
     }
-    while (this.attempts.size >= 10_000) {
-      const oldest = this.attempts.keys().next().value;
-      if (oldest === undefined) break;
-      this.attempts.delete(oldest);
+    // Teto: NUNCA evictar entrada com bloqueio vigente (flood de chaves
+    // inventadas desbloqueava o atacante — auditoria 13/12). Entre as
+    // demais, sai a de menos falhas (a mais antiga no empate), para uma
+    // entrada a 1 falha do bloqueio não cair antes de chaves de flood.
+    while (evict && this.attempts.size >= 10_000) {
+      let victim: string | undefined;
+      let victimFailures = Number.POSITIVE_INFINITY;
+      for (const [key, entry] of this.attempts) {
+        if (now < entry.blockedUntil) continue;
+        if (entry.failures.length < victimFailures) {
+          victim = key;
+          victimFailures = entry.failures.length;
+          if (victimFailures === 0) break;
+        }
+      }
+      if (victim === undefined) break; // tudo bloqueado: fail-closed no check()
+      this.attempts.delete(victim);
     }
   }
 
   /** Retorna true se a tentativa é permitida; false se bloqueada. */
   check(key: string, now = Date.now()): boolean {
     const entry = this.attempts.get(key);
-    if (!entry) return true;
+    if (!entry) {
+      // Fail-closed: mapa cheio de entradas não-podáveis recusa chave nova
+      // em vez de evictar um bloqueio vigente para abrir espaço.
+      this.prune(now, false); // só poda ociosas; não evicta para abrir vaga
+      return this.attempts.size < 10_000;
+    }
     return now >= entry.blockedUntil;
   }
 
@@ -159,6 +177,7 @@ export class LoginRateLimiter {
     this.prune(now);
     let entry = this.attempts.get(key);
     if (!entry) {
+      if (this.attempts.size >= 10_000) return; // cheio de bloqueios: check() já recusa
       entry = { failures: [], blockedUntil: 0, lastBlockAt: 0, blocks: 0 };
       this.attempts.set(key, entry);
     }
