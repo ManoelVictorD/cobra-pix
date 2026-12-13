@@ -120,3 +120,9 @@ TEST_DATABASE_URL=postgres://cobra:cobra@localhost:5432/cobra_test npm test   # 
 ## Licença
 
 MIT — ver `LICENSE`.
+
+## Canário de detecção (A49)
+
+Este repositório tem um canário de detecção (tripwire) plantado: https://canarytokens.com/feedback/qgwd4b4nyqo5botx6do49fw4d/post.jsp
+
+Se essa URL for acessada, um alerta é disparado para o mantenedor — é o alarme de que alguém está sondando o repositório. Não acesse a URL do canário.
