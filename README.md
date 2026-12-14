@@ -121,7 +121,7 @@ Detalhes em `docs/architecture.md`.
 
 ```bash
 npm test          # unidade + API (MemoryStore) + integração Postgres (pula sem TEST_DATABASE_URL)
-TEST_DATABASE_URL=postgres://cobra:cobra@localhost:5432/cobra_test npm test   # com integração
+TEST_DATABASE_URL=postgres://USUARIO : SENHA @ HOST:5432/BANCO_DE_TESTE  # placeholder: troque pelos valores do seu Postgres de teste npm test   # com integração
 ```
 
 ## Licença

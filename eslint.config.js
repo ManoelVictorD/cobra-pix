@@ -6,7 +6,13 @@ export default tseslint.config(
   ...tseslint.configs.recommended,
   {
     rules: {
-      '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
+      // ignoreRestSiblings: omitir campo por destructuring
+      // (const { portalTokenHash: _hash, ...resto }) é o padrão de
+      // remoção intencional, não variável esquecida (CI 14/12).
+      '@typescript-eslint/no-unused-vars': [
+        'error',
+        { argsIgnorePattern: '^_', ignoreRestSiblings: true },
+      ],
       'no-console': ['warn', { allow: ['warn', 'error'] }],
     },
   },

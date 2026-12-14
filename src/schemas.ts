@@ -39,7 +39,9 @@ function isRealDate(value: string): boolean {
 export const cobrancaSchema = z.object({
   clienteId: z.string().uuid('clienteId inválido'),
   descricao: z.string().trim().min(1, 'Descrição é obrigatória').max(200),
-  amountCents: z.number().int('Valor deve ser em centavos inteiros').positive('Valor deve ser maior que zero').max(2_147_483_647, 'Valor excede o máximo permitido') // teto do INTEGER do banco (14/12),
+  // Teto do INTEGER do banco (14/12): a vírgula fica antes do comentário —
+  // dentro dele ela some e o arquivo nem parseia (CI 14/12).
+  amountCents: z.number().int('Valor deve ser em centavos inteiros').positive('Valor deve ser maior que zero').max(2_147_483_647, 'Valor excede o máximo permitido'),
   vencimento: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Vencimento deve ser YYYY-MM-DD').refine(isRealDate, 'Vencimento deve ser uma data válida'),
   frequencia: z.enum(['avulsa', 'semanal', 'mensal']),
 });
