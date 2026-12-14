@@ -126,9 +126,24 @@ describe.skipIf(!enabled)('PostgresStore (integração)', () => {
     const due = await store.listDueReminders('2026-12-06T11:00:00.000Z');
     const mine = due.filter((l) => l.cobrancaId === cobranca.id);
     expect(mine).toHaveLength(2); // antes3d + vencimento
+    // Ciclo novo (14/12): só quem fez o claim atômico finaliza o lembrete.
+    // Marcar 'enviado' direto no 'pendente' (sem claim) é no-op intencional —
+    // é a trava que impede outra instância de finalizar sem reivindicar.
+    await store.markReminderSent(mine[0]!.id);
+    const dueSemClaim = await store.listDueReminders('2026-12-06T11:00:00.000Z');
+    expect(dueSemClaim.filter((l) => l.cobrancaId === cobranca.id)).toHaveLength(2);
+    // Fluxo real do cron (reminderJob): claim -> envio -> markReminderSent.
+    const claimed = await store.claimReminder(mine[0]!.id, '2026-12-06T11:00:00.000Z');
+    expect(claimed).not.toBeNull();
+    expect(claimed!.status).toBe('enviando');
+    expect(claimed!.attempts).toBe(1);
+    // Lease ativo: um segundo claim no mesmo instante perde a corrida.
+    expect(await store.claimReminder(mine[0]!.id, '2026-12-06T11:00:00.000Z')).toBeNull();
     await store.markReminderSent(mine[0]!.id);
     const dueAfter = await store.listDueReminders('2026-12-06T11:00:00.000Z');
-    expect(dueAfter.filter((l) => l.cobrancaId === cobranca.id)).toHaveLength(1);
+    const restantes = dueAfter.filter((l) => l.cobrancaId === cobranca.id);
+    expect(restantes).toHaveLength(1);
+    expect(restantes[0]!.id).toBe(mine[1]!.id);
   });
 
   it('refreshOverdue marca vencidas como atrasadas', async () => {
