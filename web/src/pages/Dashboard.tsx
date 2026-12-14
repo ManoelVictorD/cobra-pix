@@ -39,6 +39,18 @@ export default function DashboardPage() {
     }
   }
 
+  async function openPortal(id: string) {
+    // O token não fica guardado em claro: abrir o portal rotaciona o link
+    // (o anterior deixa de funcionar) e abre o novo.
+    try {
+      const { portalUrl } = await api.rotatePortalToken(id);
+      window.open(portalUrl, '_blank', 'noopener,noreferrer');
+      setNotice('Link do portal gerado (o link anterior foi revogado).');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao gerar link do portal');
+    }
+  }
+
   async function cancel(id: string) {
     if (!window.confirm('Cancelar esta cobrança? Os lembretes param.')) return;
     try {
@@ -123,14 +135,13 @@ export default function DashboardPage() {
                         Confirmar recebimento
                       </button>
                     )}
-                    <a
-                      href={`/p/${c.portalToken}`}
-                      target="_blank"
-                      rel="noreferrer"
+                    <button
+                      onClick={() => void openPortal(c.id)}
                       className="btn btn-outline px-3! py-1.5! text-xs!"
+                      title="Gera um link novo do portal e revoga o anterior"
                     >
                       Portal
-                    </a>
+                    </button>
                     {c.status !== 'recebida' && c.status !== 'cancelada' && (
                       <button
                         onClick={() => void cancel(c.id)}

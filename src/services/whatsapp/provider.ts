@@ -14,22 +14,9 @@ export interface WhatsAppProvider {
   send(to: string, text: string): Promise<void>;
 }
 
-/**
- * Normaliza o WhatsApp para E.164 brasileiro: só dígitos, com DDI 55.
- * Gap 6.5: 10–11 dígitos é número LOCAL (DDD + número) — inclusive DDD 55,
- * que antes era confundido com DDI e mandava para o destinatário errado.
- * 12–13 dígitos só é aceito já com DDI 55.
- */
-export function normalizePhone(raw: string): string {
-  const digits = raw.replace(/\D/g, '');
-  if (digits.length === 10 || digits.length === 11) {
-    return `55${digits}`;
-  }
-  if ((digits.length === 12 || digits.length === 13) && digits.startsWith('55')) {
-    return digits;
-  }
-  throw new Error('WhatsApp inválido: esperado DDD + número (ex.: 31999999999)');
-}
+// Regra única de telefone (cadastro e envio): ver ../phone.ts.
+export { normalizePhone } from '../phone.js';
+import { normalizePhone } from '../phone.js';
 
 export interface ProviderOptions {
   cloudToken?: string;

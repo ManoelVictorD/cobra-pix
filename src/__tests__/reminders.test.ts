@@ -118,7 +118,10 @@ describe('régua — runReminderSweep', () => {
     expect(first.failed).toBe(2);
     expect(first.sent).toBe(0);
     provider.fail = false;
-    const second = await runReminderSweep(store, provider, now, 'http://localhost:3000');
+    // Backoff (14/12): retry só depois da espera — avança 10 minutos.
+    const second = await runReminderSweep(
+      store, provider, new Date(now.getTime() + 10 * 60_000), 'http://localhost:3000',
+    );
     expect(second.sent).toBe(2);
     expect(provider.sent).toHaveLength(2);
   });

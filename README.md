@@ -25,19 +25,22 @@ A v1 usa a API **não oficial** do WhatsApp (Baileys), porque ela não exige con
 ## Rode em 5 minutos
 
 ```bash
-# 1. Copie o ambiente e preencha sua chave Pix
+# 1. Copie o ambiente e preencha TUDO (Pix, senha do banco, URL HTTPS)
 cp .env.example .env
 
 # 2. Gere o hash da senha de admin e cole em ADMIN_PASSWORD_HASH no .env
 npm run hash-password
 
-# 3. Suba tudo (app + Postgres)
-docker compose up
+# 3. Suba tudo (app + Postgres). O compose é de produção e fail-closed:
+#    publica só em 127.0.0.1 e falha se faltar variável obrigatória.
+docker compose up --build
 
-# 4. Abra http://localhost:3000 e entre com ADMIN_EMAIL + a senha
+# 4. Abra http://localhost:3000 (loopback) e entre com ADMIN_EMAIL + a senha.
+#    Para o cliente acessar o portal, exponha via seu proxy HTTPS e aponte
+#    PUBLIC_PORTAL_URL para esse domínio https.
 ```
 
-Na primeira subida com `WHATSAPP_PROVIDER=baileys`, o QR de pareamento aparece no log do servidor — escaneie com o WhatsApp do **número dedicado**. Para testar sem WhatsApp, use `WHATSAPP_PROVIDER=log` (a mensagem vai para o log, sem enviar nada).
+Na primeira subida com `WHATSAPP_PROVIDER=baileys`, o QR de pareamento aparece no log do servidor — escaneie com o WhatsApp do **número dedicado**. Para testar sem WhatsApp fora do Docker, use `NODE_ENV=development` + `WHATSAPP_PROVIDER=log` (a mensagem vai para o log, sem enviar nada; em produção o `log` é recusado).
 
 ### Desenvolvimento (sem Docker)
 
@@ -78,7 +81,9 @@ npm run dev:web         # front em :5173, com proxy para a API
 | `POST /v1/cobrancas` / `GET /v1/cobrancas?status=` | CRUD + lista (gera BR Code na criação) | — |
 | `POST /v1/cobrancas/:id/confirm` | Dono confirma recebimento | → `recebida` (+ próxima recorrente) |
 | `GET /v1/dashboard` | Totais por status/mês | Painel |
-| `GET /v1/cobrancas.csv` | Exportar CSV | — |
+| `GET /v1/cobrancas.csv` | Exportar CSV (teto de 10.000 com aviso de truncamento) | — |
+| `POST /v1/cobrancas/:id/portal-token` | Rotaciona o link do portal (mata o anterior) | — |
+| `DELETE /v1/cobrancas/:id/portal-token` | Revoga o link do portal | — |
 | `GET /p/:portal_token` | Portal público do cliente | Ver QR + "Já paguei" |
 | `POST /p/:portal_token/paid` | Cliente confirma pagamento | → `aguardando_confirmacao` |
 | `GET /health` | Saúde | — |
@@ -86,7 +91,9 @@ npm run dev:web         # front em :5173, com proxy para a API
 ## Segurança
 
 - Senha de admin com hash **Argon2**; sessão por cookie HttpOnly, SameSite=Lax, Secure em produção; **CSRF** em todo POST/PUT/DELETE autenticado; **rate limit** no login (5 tentativas → bloqueio 5 min).
-- Portal público só por `portal_token` aleatório de 128 bits; token errado → 404, sem vazar existência; sem listagem pública.
+- Portal público só por token aleatório de 128 bits guardado **só como hash SHA-256**, com expiração (vencimento + 30 dias) e revogação/rotação; token errado/expirado/revogado → 404, sem vazar existência; sem listagem pública. Cada lembrete rotaciona o link (o anterior morre) e o painel gera link novo sob demanda — vazamento do banco não entrega link vivo.
+- Configuração **fail-closed**: sem `NODE_ENV` o padrão é produção; valor desconhecido aborta; produção exige hash de admin, Pix, `DATABASE_URL` e `PUBLIC_PORTAL_URL` HTTPS. O compose publica só em loopback e nenhuma credencial vive no repositório.
+- Régua idempotente: claim atômico com lease antes do envio, teto de tentativas com backoff e status `pulado` próprio.
 - Dinheiro em **centavos inteiros**; `pg` com prepared statements; validação Zod em toda entrada.
 - Sem log de mensagem de WhatsApp com valor ou dado pessoal — só metadados.
 - Docker multi-stage, usuário não-root; Trivy + Gitleaks no CI.
@@ -126,3 +133,6 @@ MIT — ver `LICENSE`.
 Este repositório tem um canário de detecção (tripwire) plantado: https://canarytokens.com/feedback/qgwd4b4nyqo5botx6do49fw4d/post.jsp
 
 Se essa URL for acessada, um alerta é disparado para o mantenedor — é o alarme de que alguém está sondando o repositório. Não acesse a URL do canário.
+
+
+Matriz de camadas de testes (baseline A65): [docs/MATRIZ-TESTES.md](docs/MATRIZ-TESTES.md).

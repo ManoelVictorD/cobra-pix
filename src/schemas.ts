@@ -1,12 +1,28 @@
-/** Validação Zod de tudo que entra pela API. Dinheiro sempre em centavos. */
+/** Validação Zod de tudo que entra pela API. Dinheiro sempre em centavos.
+ * Teto de amountCents = teto do `amount_cents INTEGER` (2.147.483.647):
+ * valor válido na API nunca vira erro 500 no banco (auditoria 14/12). */
 import { z } from 'zod';
+import { normalizePhone } from './services/phone.js';
 
 export const clienteSchema = z.object({
   nome: z.string().trim().min(1, 'Nome é obrigatório').max(120),
+  // Mesma regra do provedor de envio (14/12): valida E normaliza no
+  // cadastro — cliente com WhatsApp impossível nem nasce.
   whatsapp: z
     .string()
     .trim()
-    .regex(/^\+?\d[\d\s()-]{7,18}$/, 'WhatsApp inválido: use DDD + número'),
+    .max(20)
+    .transform((valor, ctx) => {
+      try {
+        return normalizePhone(valor);
+      } catch {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'WhatsApp inválido: use DDD + número (ex.: 31999999999)',
+        });
+        return z.NEVER;
+      }
+    }),
   email: z.string().trim().email('E-mail inválido').max(160).optional().nullable(),
 });
 
@@ -23,7 +39,7 @@ function isRealDate(value: string): boolean {
 export const cobrancaSchema = z.object({
   clienteId: z.string().uuid('clienteId inválido'),
   descricao: z.string().trim().min(1, 'Descrição é obrigatória').max(200),
-  amountCents: z.number().int('Valor deve ser em centavos inteiros').positive('Valor deve ser maior que zero').max(99_999_999_999, 'Valor excede o máximo permitido'),
+  amountCents: z.number().int('Valor deve ser em centavos inteiros').positive('Valor deve ser maior que zero').max(2_147_483_647, 'Valor excede o máximo permitido') // teto do INTEGER do banco (14/12),
   vencimento: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Vencimento deve ser YYYY-MM-DD').refine(isRealDate, 'Vencimento deve ser uma data válida'),
   frequencia: z.enum(['avulsa', 'semanal', 'mensal']),
 });

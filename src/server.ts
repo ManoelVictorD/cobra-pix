@@ -100,6 +100,13 @@ function parsePortalToken(reply: FastifyReply, value: string): string | null {
   return result.data;
 }
 
+/** Cobrança para o painel: nunca expõe o hash do token (14/12). O token
+ * em claro só aparece uma vez, na criação/rotação. */
+function adminCobranca(cobranca: Cobranca) {
+  const { portalTokenHash: _hash, ...resto } = cobranca;
+  return resto;
+}
+
 function portalView(cobranca: Cobranca, clienteNome: string) {
   return {
     descricao: cobranca.descricao,
@@ -312,6 +319,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     // Criação atômica (gap 6.2): cobrança + lembretes + evento + chave de
     // idempotência (com hash do corpo) numa transação só.
     const bodyHash = createHash('sha256').update(JSON.stringify(parsed.data)).digest('hex');
+    const portalToken = newPortalToken();
     const result = await store.createChargeAtomic({
       data: {
         clienteId: parsed.data.clienteId,
@@ -321,7 +329,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         frequencia: parsed.data.frequencia,
         status: 'a_receber',
         brcode,
-        portalToken: newPortalToken(),
+        portalToken,
       },
       reminders: reminderSchedule(parsed.data.vencimento),
       eventoPayload: {
@@ -336,7 +344,12 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         .code(409)
         .send({ error: 'Idempotency-Key já usada com um corpo diferente' });
     }
-    return reply.code(201).send(result.cobranca);
+    // Token em claro só nesta resposta (guardado só como hash). No replay
+    // idempotente ele não pode ser recuperado: rotacione para um novo link.
+    return reply.code(201).send({
+      ...adminCobranca(result.cobranca),
+      portalToken: result.kind === 'created' ? portalToken : null,
+    });
   });
 
   app.get('/v1/cobrancas', async (request, reply) => {
@@ -346,13 +359,14 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       return badRequest(reply, first ? `${first.path.join('.')}: ${first.message}` : 'Consulta inválida');
     }
     const query = parsed.data;
-    return store.listCobrancas({
+    const lista = await store.listCobrancas({
       status: query.status,
       clienteId: query.clienteId,
       mes: query.mes,
       limit: query.limit,
       offset: query.offset,
     });
+    return lista.map(adminCobranca);
   });
 
   app.get('/v1/cobrancas/:id', async (request, reply) => {
@@ -361,7 +375,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     const cobranca = await store.getCobranca(id);
     if (!cobranca) return reply.code(404).send({ error: 'Cobrança não encontrada' });
     const eventos = await store.listEventos(cobranca.id);
-    return { ...cobranca, eventos };
+    return { ...adminCobranca(cobranca), eventos };
   });
 
   app.post('/v1/cobrancas/:id/cancel', async (request, reply) => {
@@ -381,7 +395,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       return reply.code(409).send({ error: 'A cobrança mudou de status — recarregue e tente de novo' });
     }
     await store.addEvento('cobranca.cancelada', cobranca.id, {});
-    return updated;
+    return adminCobranca(updated);
   });
 
   app.post('/v1/cobrancas/:id/confirm', async (request, reply) => {
@@ -401,14 +415,47 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       // Confirmação simultânea: outra requisição venceu a transição.
       return reply.code(409).send({ error: 'A cobrança já foi confirmada' });
     }
-    return { ...result.confirmed, proximaCobranca: result.next };
+    return {
+      ...adminCobranca(result.confirmed),
+      proximaCobranca: result.next ? adminCobranca(result.next) : null,
+    };
+  });
+
+  // Link do portal: rotacionar gera token novo e mata o anterior;
+  // revogar mata o link sem gerar outro (14/12).
+  app.post('/v1/cobrancas/:id/portal-token', async (request, reply) => {
+    const id = parseUuidParam(reply, (request.params as { id: string }).id);
+    if (!id) return;
+    const token = await store.rotatePortalToken(id);
+    if (!token) return reply.code(404).send({ error: 'Cobrança não encontrada' });
+    await store.addEvento('portal.token_rotacionado', id, {});
+    return { portalToken: token, portalUrl: `${config.publicPortalUrl}/p/${token}` };
+  });
+
+  app.delete('/v1/cobrancas/:id/portal-token', async (request, reply) => {
+    const id = parseUuidParam(reply, (request.params as { id: string }).id);
+    if (!id) return;
+    if (!(await store.revokePortalToken(id))) {
+      return reply.code(404).send({ error: 'Cobrança não encontrada' });
+    }
+    await store.addEvento('portal.token_revogado', id, {});
+    return { ok: true };
   });
 
   app.get('/v1/dashboard', async () => store.dashboardSummary(now().toISOString()));
 
   app.get('/v1/cobrancas.csv', async (_request, reply) => {
-    const cobrancas = await store.listCobrancas({ limit: 10_000 });
-    const clientes = new Map((await store.listClientes(10_000)).map((c): [string, string] => [c.id, c.nome]));
+    // Teto com aviso (14/12): busca 1 a mais para detectar truncamento e
+    // avisar no arquivo e nos headers — nunca truncar em silêncio.
+    const LIMITE_CSV = 10_000;
+    const busca = await store.listCobrancas({ limit: LIMITE_CSV + 1 });
+    const truncado = busca.length > LIMITE_CSV;
+    const cobrancas = busca.slice(0, LIMITE_CSV);
+    const clientesBusca = await store.listClientes(LIMITE_CSV + 1);
+    const clientesTruncado = clientesBusca.length > LIMITE_CSV;
+    const clientes = new Map(
+      clientesBusca.slice(0, LIMITE_CSV).map((c): [string, string] => [c.id, c.nome]),
+    );
     const escape = (v: string) => {
       // Neutraliza injeção de fórmula (CSV injection): um campo que começa
       // com = + - @ (ou tab/CR) é avaliado como fórmula pelo Excel mesmo
@@ -427,7 +474,18 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         c.status,
       ].join(','));
     }
-    return reply.header('Content-Type', 'text/csv; charset=utf-8').send(lines.join('\n') + '\n');
+    if (truncado || clientesTruncado) {
+      lines.push(
+        `# AVISO: exportação truncada em ${LIMITE_CSV} registros` +
+          `${clientesTruncado ? ' (clientes também)' : ''}; ` +
+          'filtre por status/mês na API para exportar o restante.',
+      );
+    }
+    return reply
+      .header('Content-Type', 'text/csv; charset=utf-8')
+      .header('Content-Disposition', 'attachment; filename="cobrancas.csv"')
+      .header('X-Export-Truncated', String(truncado || clientesTruncado))
+      .send(lines.join('\n') + '\n');
   });
 
   // --- Portal público (sem login, só por token) ------------------------------

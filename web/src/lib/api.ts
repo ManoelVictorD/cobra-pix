@@ -15,7 +15,11 @@ export interface Cobranca {
   frequencia: 'avulsa' | 'semanal' | 'mensal';
   status: 'a_receber' | 'atrasada' | 'recebida' | 'cancelada' | 'aguardando_confirmacao';
   brcode: string;
-  portalToken: string;
+  // Token do portal não vem na listagem (guardado só como hash no
+  // servidor): o link é gerado por rotação, uma vez, sob demanda.
+  portalToken?: string | null;
+  portalTokenExpiresAt?: string | null;
+  portalTokenRevokedAt?: string | null;
   paidAt?: string | null;
   receiptText?: string | null;
 }
@@ -88,6 +92,11 @@ export const api = {
   cancelCobranca: (id: string) =>
     request<Cobranca>(`/v1/cobrancas/${id}/cancel`, { method: 'POST', body: '{}' }),
   dashboard: () => request<Dashboard>('/v1/dashboard'),
+  rotatePortalToken: (id: string) =>
+    request<{ portalToken: string; portalUrl: string }>(`/v1/cobrancas/${id}/portal-token`, {
+      method: 'POST',
+      body: '{}',
+    }),
 };
 
 export const portalApi = {

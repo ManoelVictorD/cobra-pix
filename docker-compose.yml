@@ -1,23 +1,30 @@
+# cobra-pix — compose de PRODUÇÃO, fail-closed (auditoria 14/12).
+# - Publica só em loopback (127.0.0.1): exponha via proxy HTTPS seu.
+# - NODE_ENV=production: sem hash/Pix/DB/URL HTTPS a API nem sobe.
+# - NENHUMA credencial literal aqui: tudo vem do .env local (nunca
+#   versionado) e o compose FALHA se faltar variável obrigatória.
+# Copie .env.example para .env, preencha e rode: docker compose up --build
 services:
   app:
     build: .
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     environment:
-      NODE_ENV: development
-      DATABASE_URL: postgres://cobra:cobra@db:5432/cobra
-      PUBLIC_PORTAL_URL: http://localhost:3000
-      ADMIN_EMAIL: admin@cobra-pix.local
-      # ADMIN_PASSWORD_HASH vazio em dev: o servidor gera uma senha efêmera e
-      # a grava em ./data/admin-ephemeral-password.txt (0600). Para senha fixa, gere com:
-      #   npm run hash-password
-      ADMIN_PASSWORD_HASH: ""
-      # Chave Pix do MEI (obrigatória para criar cobranças):
-      PIX_KEY: ""
-      PIX_RECEIVER_NAME: ""
-      PIX_CITY: ""
-      # log = só escreve a mensagem no console (dev). Produção: baileys.
-      WHATSAPP_PROVIDER: log
+      NODE_ENV: production
+      # A senha dentro da DATABASE_URL precisa ser a mesma de
+      # POSTGRES_PASSWORD abaixo (ambas só no seu .env).
+      DATABASE_URL: ${DATABASE_URL:?defina DATABASE_URL no .env}
+      PUBLIC_PORTAL_URL: ${PUBLIC_PORTAL_URL:?defina PUBLIC_PORTAL_URL https no .env}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?defina ADMIN_EMAIL no .env}
+      # Gere com: npm run hash-password
+      ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH:?defina ADMIN_PASSWORD_HASH no .env}
+      PIX_KEY: ${PIX_KEY:?defina PIX_KEY no .env}
+      PIX_RECEIVER_NAME: ${PIX_RECEIVER_NAME:?defina PIX_RECEIVER_NAME no .env}
+      PIX_CITY: ${PIX_CITY:?defina PIX_CITY no .env}
+      # baileys (padrão) ou cloud. `log` é recusado em produção.
+      WHATSAPP_PROVIDER: ${WHATSAPP_PROVIDER:-baileys}
+      WHATSAPP_CLOUD_TOKEN: ${WHATSAPP_CLOUD_TOKEN:-}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
       BAILEYS_AUTH_DIR: /app/data/baileys-auth
     volumes:
       # Sessão do WhatsApp vive em volume Docker — NUNCA no repositório.
@@ -26,12 +33,19 @@ services:
       db:
         condition: service_healthy
     restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
 
   db:
     image: postgres:16-alpine@sha256:9d9e487c1bd6413c52ccb3c02f46c8e37fa1e1d1a32a84519eb4e68d0ad1da30
     environment:
       POSTGRES_USER: cobra
-      POSTGRES_PASSWORD: cobra
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
       POSTGRES_DB: cobra
     volumes:
       - pgdata:/var/lib/postgresql/data
@@ -40,6 +54,11 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
 
 volumes:
   pgdata:

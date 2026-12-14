@@ -8,7 +8,11 @@ import { fileURLToPath } from 'node:url';
 import { Pool } from 'pg';
 import type {
   ChargeStatus, Cliente, Cobranca, ConfirmChargeAtomicInput, CreateChargeAtomicInput,
-  CreateChargeAtomicResult, DashboardSummary, Evento, Lembrete, Store,
+  CreateChargeAtomicResult, DashboardSummary, Evento, Lembrete, NovaCobranca, Store,
+} from './store.js';
+import {
+  LEASE_LEMBRETE_SEGUNDOS, MAX_TENTATIVAS_LEMBRETE, backoffLembreteMs,
+  hashPortalToken, materializarCobranca, newPortalToken, portalTokenExpiry,
 } from './store.js';
 
 export const MIGRATION_001 = readFileSync(
@@ -26,10 +30,16 @@ export const MIGRATION_003 = readFileSync(
   'utf8',
 );
 
+export const MIGRATION_004 = readFileSync(
+  join(dirname(fileURLToPath(import.meta.url)), '..', 'migrations', '004_portal_token_hash_lembretes.sql'),
+  'utf8',
+);
+
 export async function runMigrations(pool: Pool): Promise<void> {
   await pool.query(MIGRATION_001);
   await pool.query(MIGRATION_002);
   await pool.query(MIGRATION_003);
+  await pool.query(MIGRATION_004);
 }
 
 type CobrancaRow = {
@@ -41,7 +51,9 @@ type CobrancaRow = {
   frequencia: string;
   status: string;
   brcode: string;
-  portal_token: string;
+  portal_token_hash: string;
+  portal_token_expires_at: Date | null;
+  portal_token_revoked_at: Date | null;
   paid_at: Date | null;
   paid_confirmed_by: string | null;
   receipt_text: string | null;
@@ -67,13 +79,43 @@ function mapCobranca(row: CobrancaRow): Cobranca {
     frequencia: row.frequencia as Cobranca['frequencia'],
     status: row.status as ChargeStatus,
     brcode: row.brcode,
-    portalToken: row.portal_token,
+    portalTokenHash: row.portal_token_hash,
+    portalTokenExpiresAt: toISO(row.portal_token_expires_at),
+    portalTokenRevokedAt: toISO(row.portal_token_revoked_at),
     paidAt: toISO(row.paid_at),
     paidConfirmedBy: row.paid_confirmed_by,
     receiptText: row.receipt_text,
     claimedAt: toISO(row.claimed_at),
     createdAt: new Date(row.created_at).toISOString(),
   };
+}
+
+type LembreteRow = {
+  id: string; cobranca_id: string; tipo: string; scheduled_at: Date;
+  sent_at: Date | null; status: string; attempts: number; last_error: string | null;
+  claim_expires_at: Date | null; next_attempt_at: Date | null;
+};
+
+function mapLembrete(r: LembreteRow): Lembrete {
+  return {
+    id: r.id, cobrancaId: r.cobranca_id, tipo: r.tipo as Lembrete['tipo'],
+    scheduledAt: new Date(r.scheduled_at).toISOString(),
+    sentAt: r.sent_at ? new Date(r.sent_at).toISOString() : null,
+    status: r.status as Lembrete['status'], attempts: r.attempts,
+    lastError: r.last_error,
+    claimExpiresAt: r.claim_expires_at ? new Date(r.claim_expires_at).toISOString() : null,
+    nextAttemptAt: r.next_attempt_at ? new Date(r.next_attempt_at).toISOString() : null,
+  };
+}
+
+const INSERT_COBRANCA = `INSERT INTO cobrancas (cliente_id, descricao, amount_cents, vencimento, frequencia, status, brcode, portal_token, portal_token_hash, portal_token_expires_at, paid_at, paid_confirmed_by, receipt_text, claimed_at)
+ VALUES ($1, $2, $3, $4, $5, $6, $7, NULL, $8, $9, $10, $11, $12, $13) RETURNING *`;
+
+function paramsCobranca(data: NovaCobranca): unknown[] {
+  const m = materializarCobranca(data); // token em claro vira hash aqui
+  return [m.clienteId, m.descricao, m.amountCents, m.vencimento, m.frequencia,
+    m.status, m.brcode, m.portalTokenHash, m.portalTokenExpiresAt,
+    m.paidAt ?? null, m.paidConfirmedBy ?? null, m.receiptText ?? null, m.claimedAt ?? null];
 }
 
 export class PostgresStore implements Store {
@@ -120,14 +162,8 @@ export class PostgresStore implements Store {
     return (rowCount ?? 0) > 0;
   }
 
-  async createCobranca(data: Omit<Cobranca, 'id' | 'createdAt'>): Promise<Cobranca> {
-    const { rows } = await this.pool.query(
-      `INSERT INTO cobrancas (cliente_id, descricao, amount_cents, vencimento, frequencia, status, brcode, portal_token, paid_at, paid_confirmed_by, receipt_text, claimed_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING *`,
-      [data.clienteId, data.descricao, data.amountCents, data.vencimento, data.frequencia,
-       data.status, data.brcode, data.portalToken, data.paidAt ?? null, data.paidConfirmedBy ?? null,
-       data.receiptText ?? null, data.claimedAt ?? null],
-    );
+  async createCobranca(data: NovaCobranca): Promise<Cobranca> {
+    const { rows } = await this.pool.query(INSERT_COBRANCA, paramsCobranca(data));
     return mapCobranca(rows[0]);
   }
 
@@ -137,8 +173,33 @@ export class PostgresStore implements Store {
   }
 
   async getCobrancaByToken(token: string): Promise<Cobranca | null> {
-    const { rows } = await this.pool.query('SELECT * FROM cobrancas WHERE portal_token = $1', [token]);
+    // Busca pelo HASH; expirado/revogado = não existe (404, sem vazar).
+    const { rows } = await this.pool.query(
+      `SELECT * FROM cobrancas WHERE portal_token_hash = $1
+        AND portal_token_revoked_at IS NULL
+        AND (portal_token_expires_at IS NULL OR portal_token_expires_at > NOW())`,
+      [hashPortalToken(token)],
+    );
     return rows[0] ? mapCobranca(rows[0]) : null;
+  }
+
+  async rotatePortalToken(id: string): Promise<string | null> {
+    const cobranca = await this.getCobranca(id);
+    if (!cobranca) return null;
+    const token = newPortalToken();
+    const { rowCount } = await this.pool.query(
+      `UPDATE cobrancas SET portal_token = NULL, portal_token_hash = $2,
+         portal_token_expires_at = $3, portal_token_revoked_at = NULL WHERE id = $1`,
+      [id, hashPortalToken(token), portalTokenExpiry(cobranca.vencimento)],
+    );
+    return (rowCount ?? 0) > 0 ? token : null;
+  }
+
+  async revokePortalToken(id: string): Promise<boolean> {
+    const { rowCount } = await this.pool.query(
+      'UPDATE cobrancas SET portal_token_revoked_at = NOW() WHERE id = $1', [id],
+    );
+    return (rowCount ?? 0) > 0;
   }
 
   async listCobrancas(filter: { status?: ChargeStatus; clienteId?: string; mes?: string; limit?: number; offset?: number } = {}): Promise<Cobranca[]> {
@@ -211,14 +272,7 @@ export class PostgresStore implements Store {
             : { kind: 'conflict' };
         }
       }
-      const d = input.data;
-      const { rows } = await client.query(
-        `INSERT INTO cobrancas (cliente_id, descricao, amount_cents, vencimento, frequencia, status, brcode, portal_token, paid_at, paid_confirmed_by, receipt_text, claimed_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING *`,
-        [d.clienteId, d.descricao, d.amountCents, d.vencimento, d.frequencia,
-         d.status, d.brcode, d.portalToken, d.paidAt ?? null, d.paidConfirmedBy ?? null,
-         d.receiptText ?? null, d.claimedAt ?? null],
-      );
+      const { rows } = await client.query(INSERT_COBRANCA, paramsCobranca(input.data));
       const cobranca = mapCobranca(rows[0]);
       for (const [tipo, scheduledAt] of Object.entries(input.reminders)) {
         await client.query(
@@ -288,13 +342,7 @@ export class PostgresStore implements Store {
       );
       let next: Cobranca | null = null;
       if (input.next) {
-        const d = input.next.data;
-        const inserted = await client.query(
-          `INSERT INTO cobrancas (cliente_id, descricao, amount_cents, vencimento, frequencia, status, brcode, portal_token)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
-          [d.clienteId, d.descricao, d.amountCents, d.vencimento, d.frequencia,
-           d.status, d.brcode, d.portalToken],
-        );
+        const inserted = await client.query(INSERT_COBRANCA, paramsCobranca(input.next.data));
         next = mapCobranca(inserted.rows[0]);
         for (const [tipo, scheduledAt] of Object.entries(input.next.reminders)) {
           await client.query(
@@ -329,42 +377,75 @@ export class PostgresStore implements Store {
          ON CONFLICT (cobranca_id, tipo) DO NOTHING RETURNING *`,
         [cobrancaId, tipo, scheduledAt],
       );
-      if (rows[0]) {
-        const r = rows[0];
-        created.push({
-          id: r.id, cobrancaId: r.cobranca_id, tipo: r.tipo,
-          scheduledAt: new Date(r.scheduled_at).toISOString(),
-          sentAt: r.sent_at ? new Date(r.sent_at).toISOString() : null,
-          status: r.status, attempts: r.attempts, lastError: r.last_error,
-        });
-      }
+      if (rows[0]) created.push(mapLembrete(rows[0]));
     }
     return created;
   }
 
   async listDueReminders(nowISO: string): Promise<Lembrete[]> {
     const { rows } = await this.pool.query(
-      `SELECT * FROM lembretes WHERE status <> 'enviado' AND scheduled_at <= $1 ORDER BY scheduled_at`,
-      [nowISO],
+      `SELECT * FROM lembretes
+        WHERE scheduled_at <= $1 AND attempts < $2 AND (
+          status = 'pendente'
+          OR (status = 'falhou' AND (next_attempt_at IS NULL OR next_attempt_at <= $1))
+          OR (status = 'enviando' AND (claim_expires_at IS NULL OR claim_expires_at <= $1))
+        )
+        ORDER BY scheduled_at`,
+      [nowISO, MAX_TENTATIVAS_LEMBRETE],
     );
-    return rows.map((r) => ({
-      id: r.id, cobrancaId: r.cobranca_id, tipo: r.tipo,
-      scheduledAt: new Date(r.scheduled_at).toISOString(),
-      sentAt: r.sent_at ? new Date(r.sent_at).toISOString() : null,
-      status: r.status, attempts: r.attempts, lastError: r.last_error,
-    }));
+    return rows.map(mapLembrete);
+  }
+
+  async claimReminder(id: string, nowISO: string): Promise<Lembrete | null> {
+    // Claim atômico: um UPDATE condicional só — duas instâncias disputando
+    // o mesmo lembrete, exatamente uma recebe a linha de volta.
+    const lease = new Date(
+      new Date(nowISO).getTime() + LEASE_LEMBRETE_SEGUNDOS * 1000,
+    ).toISOString();
+    const { rows } = await this.pool.query(
+      `UPDATE lembretes
+          SET status = 'enviando', attempts = attempts + 1, claim_expires_at = $3
+        WHERE id = $1 AND scheduled_at <= $2 AND attempts < $4 AND (
+          status = 'pendente'
+          OR (status = 'falhou' AND (next_attempt_at IS NULL OR next_attempt_at <= $2))
+          OR (status = 'enviando' AND (claim_expires_at IS NULL OR claim_expires_at <= $2))
+        )
+        RETURNING *`,
+      [id, nowISO, lease, MAX_TENTATIVAS_LEMBRETE],
+    );
+    return rows[0] ? mapLembrete(rows[0]) : null;
   }
 
   async markReminderSent(id: string): Promise<void> {
     await this.pool.query(
-      `UPDATE lembretes SET status = 'enviado', sent_at = NOW(), attempts = attempts + 1 WHERE id = $1`, [id],
+      `UPDATE lembretes SET status = 'enviado', sent_at = NOW(), claim_expires_at = NULL
+        WHERE id = $1 AND status = 'enviando'`, [id],
     );
   }
 
-  async markReminderFailed(id: string, error: string): Promise<void> {
+  async markReminderFailed(id: string, error: string, nowISO: string): Promise<void> {
+    const { rows } = await this.pool.query(
+      'SELECT attempts FROM lembretes WHERE id = $1', [id],
+    );
+    const attempts = (rows[0]?.attempts as number | undefined) ?? MAX_TENTATIVAS_LEMBRETE;
+    const nextAttemptAt =
+      attempts >= MAX_TENTATIVAS_LEMBRETE
+        ? null
+        : new Date(new Date(nowISO).getTime() + backoffLembreteMs(attempts)).toISOString();
     await this.pool.query(
-      `UPDATE lembretes SET status = 'falhou', attempts = attempts + 1, last_error = $2 WHERE id = $1`,
-      [id, error.slice(0, 500)],
+      `UPDATE lembretes SET status = 'falhou', last_error = $2,
+         claim_expires_at = NULL, next_attempt_at = $3
+        WHERE id = $1 AND status = 'enviando'`,
+      [id, error.slice(0, 500), nextAttemptAt],
+    );
+  }
+
+  async markReminderSkipped(id: string, motivo: string): Promise<void> {
+    await this.pool.query(
+      `UPDATE lembretes SET status = 'pulado', last_error = $2,
+         claim_expires_at = NULL, next_attempt_at = NULL
+        WHERE id = $1 AND status = 'enviando'`,
+      [id, motivo.slice(0, 500)],
     );
   }
 

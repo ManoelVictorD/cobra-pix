@@ -11,7 +11,7 @@
  * - Lembrete é único por (cobranca_id, tipo): a régua nunca duplica.
  * - Eventos são append-only (sem UPDATE/DELETE).
  */
-import { randomUUID, randomBytes } from 'node:crypto';
+import { randomUUID, randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 
 export type ChargeStatus =
   | 'a_receber'
@@ -38,7 +38,12 @@ export interface Cobranca {
   frequencia: 'avulsa' | 'semanal' | 'mensal';
   status: ChargeStatus;
   brcode: string;
-  portalToken: string;
+  /** SHA-256 do token do portal — o token em claro NUNCA é guardado
+   * (14/12): vazamento do banco não entrega link vivo. O claro só existe
+   * no momento da criação/rotação/lembrete e é devolvido uma vez. */
+  portalTokenHash: string;
+  portalTokenExpiresAt?: string | null;
+  portalTokenRevokedAt?: string | null;
   paidAt?: string | null;
   paidConfirmedBy?: string | null;
   receiptText?: string | null;
@@ -46,7 +51,7 @@ export interface Cobranca {
   createdAt: string;
 }
 
-export type ReminderStatus = 'pendente' | 'enviado' | 'falhou';
+export type ReminderStatus = 'pendente' | 'enviando' | 'enviado' | 'falhou' | 'pulado';
 
 export interface Lembrete {
   id: string;
@@ -57,6 +62,21 @@ export interface Lembrete {
   status: ReminderStatus;
   attempts: number;
   lastError?: string | null;
+  /** Lease do claim atômico (status 'enviando'): outro processo só pode
+   * reivindicar de novo depois que o lease expira (crash no meio). */
+  claimExpiresAt?: string | null;
+  /** Backoff: próxima tentativa só a partir daqui (null = sem retry). */
+  nextAttemptAt?: string | null;
+}
+
+/** Teto de tentativas da régua (14/12): falha repetida não reenvia para
+ * sempre — depois do teto o lembrete fica 'falhou' definitivo. */
+export const MAX_TENTATIVAS_LEMBRETE = 5;
+export const LEASE_LEMBRETE_SEGUNDOS = 120;
+
+/** Backoff exponencial entre tentativas: 5min, 10, 20, 40 (teto 1h). */
+export function backoffLembreteMs(attempts: number): number {
+  return Math.min(60 * 60_000, 5 * 60_000 * 2 ** Math.max(0, attempts - 1));
 }
 
 export interface Evento {
@@ -82,10 +102,44 @@ export function newPortalToken(): string {
   return randomBytes(16).toString('hex');
 }
 
+export function hashPortalToken(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+/** Expiração do link: vencimento + 30 dias (ou 7 dias a partir de agora,
+ * o que for maior — cobrança já vencida ainda ganha link utilizável). */
+export function portalTokenExpiry(vencimentoISODate: string, now = new Date()): string {
+  const venc = new Date(`${vencimentoISODate}T23:59:59.999Z`).getTime();
+  const expira = Math.max(venc + 30 * 86_400_000, now.getTime() + 7 * 86_400_000);
+  return new Date(expira).toISOString();
+}
+
+/** Entrada de criação: token em claro transitório (hashado pelo store). */
+export type NovaCobranca = Omit<
+  Cobranca,
+  'id' | 'createdAt' | 'portalTokenHash' | 'portalTokenExpiresAt' | 'portalTokenRevokedAt'
+> & { portalToken: string };
+
+export function materializarCobranca(data: NovaCobranca): Omit<Cobranca, 'id' | 'createdAt'> {
+  const { portalToken, ...resto } = data;
+  return {
+    ...resto,
+    portalTokenHash: hashPortalToken(portalToken),
+    portalTokenExpiresAt: portalTokenExpiry(data.vencimento),
+    portalTokenRevokedAt: null,
+  };
+}
+
+export function portalTokenValido(c: Cobranca, now = new Date()): boolean {
+  if (c.portalTokenRevokedAt) return false;
+  if (c.portalTokenExpiresAt && new Date(c.portalTokenExpiresAt) <= now) return false;
+  return true;
+}
+
 /** Criação atômica de cobrança (gap 6.2): cobrança + lembretes + evento +
  *  chave de idempotência (com hash do corpo) numa transação só. */
 export interface CreateChargeAtomicInput {
-  data: Omit<Cobranca, 'id' | 'createdAt'>;
+  data: NovaCobranca;
   reminders: Record<string, string>;
   eventoPayload: Record<string, unknown>;
   idempotency?: { key: string; bodyHash: string };
@@ -103,7 +157,7 @@ export interface ConfirmChargeAtomicInput {
   confirmedBy: string;
   amountCents: number;
   next: {
-    data: Omit<Cobranca, 'id' | 'createdAt'>;
+    data: NovaCobranca;
     reminders: Record<string, string>;
   } | null;
 }
@@ -116,9 +170,14 @@ export interface Store {
   updateCliente(id: string, data: { nome: string; whatsapp: string; email?: string | null }): Promise<Cliente | null>;
   deleteCliente(id: string): Promise<boolean>;
   // Cobranças
-  createCobranca(data: Omit<Cobranca, 'id' | 'createdAt'>): Promise<Cobranca>;
+  createCobranca(data: NovaCobranca): Promise<Cobranca>;
   getCobranca(id: string): Promise<Cobranca | null>;
   getCobrancaByToken(token: string): Promise<Cobranca | null>;
+  /** Rotaciona o token (revoga o anterior) e devolve o novo em claro,
+   * uma única vez. Null se a cobrança não existe. */
+  rotatePortalToken(id: string): Promise<string | null>;
+  /** Revoga o link do portal sem gerar outro. */
+  revokePortalToken(id: string): Promise<boolean>;
   listCobrancas(filter?: { status?: ChargeStatus; clienteId?: string; mes?: string; limit?: number; offset?: number }): Promise<Cobranca[]>;
   updateCobranca(id: string, patch: Partial<Pick<Cobranca, 'status' | 'paidAt' | 'paidConfirmedBy' | 'receiptText' | 'claimedAt'>>): Promise<Cobranca | null>;
   /** Transição condicional de status: só aplica se o status atual estiver
@@ -136,8 +195,16 @@ export interface Store {
   // Lembretes
   scheduleReminders(cobrancaId: string, schedule: Record<string, string>): Promise<Lembrete[]>;
   listDueReminders(nowISO: string): Promise<Lembrete[]>;
+  /** Claim atômico ANTES do envio (14/12): pendente/falhou devido (com
+   * backoff vencido e tentativas abaixo do teto) ou 'enviando' com lease
+   * expirado viram 'enviando' com lease novo e attempts+1. Null = outro
+   * processo já reivindicou / não é hora / teto atingido. */
+  claimReminder(id: string, nowISO: string): Promise<Lembrete | null>;
   markReminderSent(id: string): Promise<void>;
-  markReminderFailed(id: string, error: string): Promise<void>;
+  markReminderFailed(id: string, error: string, nowISO: string): Promise<void>;
+  /** Status próprio para pulado (cobrança paga/cancelada) — nunca mais
+   * disfarçado de 'enviado' na auditoria. */
+  markReminderSkipped(id: string, motivo: string): Promise<void>;
   // Eventos + painel
   addEvento(tipo: string, cobrancaId: string | null, payload: Record<string, unknown>): Promise<Evento>;
   listEventos(cobrancaId: string): Promise<Evento[]>;
@@ -148,6 +215,17 @@ export interface Store {
 
 function nowISO(): string {
   return new Date().toISOString();
+}
+
+export function lembreteDevido(l: Lembrete, nowISO: string): boolean {
+  if (l.scheduledAt > nowISO || l.attempts >= MAX_TENTATIVAS_LEMBRETE) return false;
+  if (l.status === 'pendente') return true;
+  if (l.status === 'falhou') return !l.nextAttemptAt || l.nextAttemptAt <= nowISO;
+  if (l.status === 'enviando') {
+    // Lease expirado = processo morreu no meio; pode reivindicar de novo.
+    return !l.claimExpiresAt || l.claimExpiresAt <= nowISO;
+  }
+  return false; // enviado | pulado
 }
 
 export class MemoryStore implements Store {
@@ -196,8 +274,8 @@ export class MemoryStore implements Store {
     return true;
   }
 
-  async createCobranca(data: Omit<Cobranca, 'id' | 'createdAt'>): Promise<Cobranca> {
-    const cobranca: Cobranca = { id: randomUUID(), createdAt: nowISO(), ...data };
+  async createCobranca(data: NovaCobranca): Promise<Cobranca> {
+    const cobranca: Cobranca = { id: randomUUID(), createdAt: nowISO(), ...materializarCobranca(data) };
     this.cobrancas.set(cobranca.id, cobranca);
     return cobranca;
   }
@@ -207,10 +285,31 @@ export class MemoryStore implements Store {
   }
 
   async getCobrancaByToken(token: string): Promise<Cobranca | null> {
+    const hash = Buffer.from(hashPortalToken(token), 'hex');
     for (const cob of this.cobrancas.values()) {
-      if (cob.portalToken === token) return cob;
+      const guardado = Buffer.from(cob.portalTokenHash, 'hex');
+      if (guardado.length === hash.length && timingSafeEqual(guardado, hash)) {
+        return portalTokenValido(cob) ? cob : null;
+      }
     }
     return null;
+  }
+
+  async rotatePortalToken(id: string): Promise<string | null> {
+    const cob = this.cobrancas.get(id);
+    if (!cob) return null;
+    const token = newPortalToken();
+    cob.portalTokenHash = hashPortalToken(token);
+    cob.portalTokenExpiresAt = portalTokenExpiry(cob.vencimento);
+    cob.portalTokenRevokedAt = null;
+    return token;
+  }
+
+  async revokePortalToken(id: string): Promise<boolean> {
+    const cob = this.cobrancas.get(id);
+    if (!cob) return false;
+    cob.portalTokenRevokedAt = nowISO();
+    return true;
   }
 
   async listCobrancas(filter: { status?: ChargeStatus; clienteId?: string; mes?: string; limit?: number; offset?: number } = {}): Promise<Cobranca[]> {
@@ -256,7 +355,7 @@ export class MemoryStore implements Store {
           : { kind: 'conflict' };
       }
     }
-    const cobranca: Cobranca = { id: randomUUID(), createdAt: nowISO(), ...input.data };
+    const cobranca: Cobranca = { id: randomUUID(), createdAt: nowISO(), ...materializarCobranca(input.data) };
     this.cobrancas.set(cobranca.id, cobranca);
     for (const [tipo, scheduledAt] of Object.entries(input.reminders)) {
       const lembrete: Lembrete = {
@@ -308,7 +407,7 @@ export class MemoryStore implements Store {
     });
     let next: Cobranca | null = null;
     if (input.next) {
-      next = { id: randomUUID(), createdAt: nowISO(), ...input.next.data };
+      next = { id: randomUUID(), createdAt: nowISO(), ...materializarCobranca(input.next.data) };
       this.cobrancas.set(next.id, next);
       for (const [tipo, scheduledAt] of Object.entries(input.next.reminders)) {
         const lembrete: Lembrete = {
@@ -356,25 +455,51 @@ export class MemoryStore implements Store {
 
   async listDueReminders(nowISO: string): Promise<Lembrete[]> {
     return [...this.lembretes.values()]
-      .filter((l) => l.status !== 'enviado' && l.scheduledAt <= nowISO)
+      .filter((l) => lembreteDevido(l, nowISO))
       .sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt));
+  }
+
+  async claimReminder(id: string, nowISO: string): Promise<Lembrete | null> {
+    // Sem await entre checar e gravar: claim atômico no event loop.
+    const l = this.lembretes.get(id);
+    if (!l || !lembreteDevido(l, nowISO)) return null;
+    l.status = 'enviando';
+    l.attempts += 1;
+    l.claimExpiresAt = new Date(
+      new Date(nowISO).getTime() + LEASE_LEMBRETE_SEGUNDOS * 1000,
+    ).toISOString();
+    return l;
   }
 
   async markReminderSent(id: string): Promise<void> {
     const l = this.lembretes.get(id);
-    if (l) {
+    if (l && l.status === 'enviando') {
       l.status = 'enviado';
       l.sentAt = nowISO();
-      l.attempts += 1;
+      l.claimExpiresAt = null;
     }
   }
 
-  async markReminderFailed(id: string, error: string): Promise<void> {
+  async markReminderFailed(id: string, error: string, nowISO: string): Promise<void> {
     const l = this.lembretes.get(id);
-    if (l) {
+    if (l && l.status === 'enviando') {
       l.status = 'falhou';
-      l.attempts += 1;
       l.lastError = error.slice(0, 500);
+      l.claimExpiresAt = null;
+      l.nextAttemptAt =
+        l.attempts >= MAX_TENTATIVAS_LEMBRETE
+          ? null // teto atingido: falha definitiva, sem novo retry
+          : new Date(new Date(nowISO).getTime() + backoffLembreteMs(l.attempts)).toISOString();
+    }
+  }
+
+  async markReminderSkipped(id: string, motivo: string): Promise<void> {
+    const l = this.lembretes.get(id);
+    if (l && l.status === 'enviando') {
+      l.status = 'pulado';
+      l.lastError = motivo.slice(0, 500);
+      l.claimExpiresAt = null;
+      l.nextAttemptAt = null;
     }
   }
 

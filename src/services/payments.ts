@@ -13,7 +13,7 @@
  */
 import { buildBrCode } from '../brcode.js';
 import { chargeTxid, nextDueDate, reminderSchedule } from './billing.js';
-import type { Cobranca, Store } from '../store.js';
+import type { Cobranca, NovaCobranca, Store } from '../store.js';
 import { newPortalToken } from '../store.js';
 
 export interface PaymentDeps {
@@ -37,7 +37,7 @@ export async function confirmPayment(
   const now = new Date().toISOString();
   const nextDue = nextDueDate(cobranca.vencimento, cobranca.frequencia);
   let next: {
-    data: Omit<Cobranca, 'id' | 'createdAt'>;
+    data: NovaCobranca;
     reminders: Record<string, string>;
   } | null = null;
   if (nextDue) {
