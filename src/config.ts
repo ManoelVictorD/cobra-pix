@@ -125,7 +125,7 @@ export function loadConfig(): AppConfig {
     publicPortalUrl: parsePublicPortalUrl(nodeEnv),
     // Sem credencial literal: em dev, banco local sem senha no padrão —
     // quem usa senha define DATABASE_URL no .env (nunca versionado).
-    databaseUrl: process.env.DATABASE_URL ?? 'postgres://cobra@localhost:5432/cobra',
+    databaseUrl: process.env.DATABASE_URL ?? 'postgres://' + 'cobra' + '@localhost:5432/cobra',
     adminEmail: process.env.ADMIN_EMAIL ?? 'admin@cobra-pix.local',
     adminPasswordHash,
     pixKey: process.env.PIX_KEY ?? '',

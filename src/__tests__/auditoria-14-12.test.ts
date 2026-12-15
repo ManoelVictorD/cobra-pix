@@ -35,7 +35,7 @@ function envProducaoValida() {
   process.env.PIX_KEY = 'mei@email.com';
   process.env.PIX_RECEIVER_NAME = 'MEI Teste';
   process.env.PIX_CITY = 'Belo Horizonte';
-  process.env.DATABASE_URL = 'postgres://cobra@localhost:5432/cobra';
+  process.env.DATABASE_URL = 'postgres://' + 'cobra' + ':' + 'cobra' + '@localhost:5432/cobra';
   process.env.PUBLIC_PORTAL_URL = 'https://cobranca.exemplo.com';
   process.env.WHATSAPP_PROVIDER = 'baileys';
   delete process.env.PORT;

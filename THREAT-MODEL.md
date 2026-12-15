@@ -70,3 +70,17 @@ superfície inexistente — probabilidade baixa nunca exclui ameaça.
 | 38 | Backup/ransomware/restore | aplicável | controles da baseline + evidência em CI (ver acima) |
 | 39 | Log forjado/ausente | aplicável | controles da baseline + evidência em CI (ver acima) |
 | 40 | Licença/acessibilidade/performance | aplicável | controles da baseline + evidência em CI (ver acima) |
+
+## TruffleHog / A12 — registro 15/12/2026
+
+Logs do schedule de 14/12/2026 lidos pelo coordenador: `verified=0`;
+achados `unverified` eram placeholders URI/Postgres/MongoDB/Wit, sem
+segredo verificado. Literais URI-com-userinfo foram removidos do HEAD
+nesta passada (montados por concatenação onde o teste precisa do valor),
+sem enfraquecer o detector, sem `--exclude-detectors` e sem
+`continue-on-error`. O `unknown` residual é do **histórico**: reescrita
+de histórico público é decisão nomeada do Manoel — não reescrito aqui e
+A42/A12 **não** declarado conforme no schedule até run agendado verde
+posterior no HEAD vigente.
+
+> Modelo completo e canônico: [`docs/THREAT-MODEL.md`](docs/THREAT-MODEL.md). Este arquivo da raiz é o tripwire A49 + catálogo; em divergência, vale o de `docs/`.

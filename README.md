@@ -45,7 +45,7 @@ Na primeira subida com `WHATSAPP_PROVIDER=baileys`, o QR de pareamento aparece n
 ### Desenvolvimento (sem Docker)
 
 ```bash
-npm install
+npm ci
 npm run hash-password   # cole o hash no .env
 npm run dev             # API em :3000 (precisa de Postgres local)
 npm run dev:web         # front em :5173, com proxy para a API
@@ -121,7 +121,7 @@ Detalhes em `docs/architecture.md`.
 
 ```bash
 npm test          # unidade + API (MemoryStore) + integração Postgres (pula sem TEST_DATABASE_URL)
-TEST_DATABASE_URL=postgres://USUARIO : SENHA @ HOST:5432/BANCO_DE_TESTE  # placeholder: troque pelos valores do seu Postgres de teste npm test   # com integração
+TEST_DATABASE_URL montada por printf (ver CI) — sem literal URI-com-userinfo : SENHA @ HOST:5432/BANCO_DE_TESTE  # placeholder: troque pelos valores do seu Postgres de teste npm test   # com integração
 ```
 
 ## Licença

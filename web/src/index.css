@@ -29,7 +29,7 @@
   --color-ink: #3b0764;
   --color-muted: #6b5b7a;
 
-  /* Tipografia — Nunito nos títulos, Inter no corpo, mono nos códigos */
+  /* Tipografia — fontes do sistema (sem terceiro em runtime, 15/12) */
   --font-display: "Nunito", "Inter", system-ui, -apple-system, sans-serif;
   --font-sans: "Inter", system-ui, -apple-system, sans-serif;
   --font-mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;

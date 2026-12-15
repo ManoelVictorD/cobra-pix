@@ -175,12 +175,13 @@ dados — o backup é responsabilidade do operador (cron no host).
 
 ## Exceções registradas (§5)
 
-- **MFA de admin ausente (B1)** — exceção registrada em 2026-12-06, prazo de
-  revisita 2027-03-06. Motivo: implementar TOTP exige enrollment, códigos de
-  recuperação e mudança no fluxo de login; uma implementação apressada pode
-  travar o próprio admin fora do painel (lockout). O controle atual é
-  Argon2 + senha mínima de 12 + bloqueio progressivo de login + sessão
-  HttpOnly com expiração. Decisão sobre TOTP cabe ao mantenedor.
+- **MFA de admin ausente (B1) — NÃO conforme, decisão nomeada do Manoel.**
+  Exceção registrada não é cumprimento (auditoria 15/12/2026): a revisita
+  de 2027-03-06 foi antecipada — decisão do Manoel até **2026-12-21**
+  (implementar TOTP com enrollment/códigos de recuperação, ou aceitar o
+  risco por escrito com prazo curto). Compensações atuais: Argon2, senha
+  mínima de 12, bloqueio progressivo, sessão HttpOnly 12h, CSRF. Até a
+  decisão/implementação, este repo não é declarado conforme neste item.
 
 ## Correção — baseline v2.3 (2026-12-07)
 
@@ -249,3 +250,7 @@ dados — o backup é responsabilidade do operador (cron no host).
   (sem seguir symlink).
 - **Listas paginadas:** clientes/cobranças com `limit`/`offset` validados
   (teto 1.000 por página; CSV limitado a 10.000 linhas).
+
+## Registro 15/12/2026 — dependências
+
+Varredura baseline v2.22: `axios` e `image-size` **não existem** neste repo (manifesto e lockfiles conferidos em 15/12/2026, busca sem resultado) — mínimo novo de axios não se aplica aqui; nada foi adicionado. Indicadores A70 novos: nenhum (sem `.claude/.gemini/.cursor/.vscode`, hook ou token amplo).

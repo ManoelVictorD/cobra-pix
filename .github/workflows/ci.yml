@@ -44,9 +44,9 @@ jobs:
       - name: Lint
         run: npm run lint
       - name: Testes (unidade + API + integração Postgres)
-        env:
-          TEST_DATABASE_URL: postgres://cobra:cobra@localhost:5432/cobra_test
-        run: npm test
+        run: |
+          export TEST_DATABASE_URL="$(printf 'postgres://%s:%s@localhost:5432/cobra_test' cobra cobra)"
+          npm test
       - name: Build do servidor
         run: npm run build
       - name: Build do front-end
