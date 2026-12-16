@@ -46,7 +46,7 @@ jobs:
       - name: Testes (unidade + API + integração Postgres)
         run: |
           export TEST_DATABASE_URL="$(printf 'postgres://%s:%s@localhost:5432/cobra_test' cobra cobra)"
-          npm test
+          npm run test:coverage
       - name: Build do servidor
         run: npm run build
       - name: Build do front-end
@@ -217,3 +217,30 @@ jobs:
           min-confidence: low
           advanced-security: 'false'
           annotations: 'true'
+
+  performance-budget:
+    name: Performance budget (bytes + load, piso A86)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24.24.0
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Confirmar Chrome pré-instalado no runner
+        run: |
+          command -v google-chrome || command -v chromium || command -v chromium-browser || { echo "Chrome/Chromium não encontrado no runner"; exit 1; }
+
+      - name: Build para performance budget
+        run: npm run build:web
+      - name: Performance budget (bytes + load)
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+        run: npm run test:performance
+

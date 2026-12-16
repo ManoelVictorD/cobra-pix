@@ -17,8 +17,10 @@
     "@types/node-cron": "^3.0.11",
     "@types/pg": "^8.11.10",
     "@types/qrcode": "^1.5.5",
+    "@vitest/coverage-v8": "4.1.12",
     "eslint": "^9.18.0",
     "fast-check": "^4.11.0",
+    "playwright-core": "1.65.2",
     "tsx": "^4.19.2",
     "typescript": "^5.7.3",
     "typescript-eslint": "^8.19.0",
@@ -39,7 +41,10 @@
     "lint": "eslint src",
     "start": "node dist/index.js",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "test:mutation": "node scripts/mutation-check.mjs",
+    "test:performance": "node scripts/performance-budget.mjs"
   },
   "type": "module",
   "version": "1.0.0"
