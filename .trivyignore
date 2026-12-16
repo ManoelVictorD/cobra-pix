@@ -36,3 +36,10 @@ CVE-2026-54369
 # Sem versão corrigida publicada no bookworm até o scan. O app nunca
 # executa Perl nem processa arquivos tar.
 CVE-2026-9538
+
+# CVE-2026-91094 — dpkg (modificação/exclusão arbitrária de arquivo).
+# Fix adiado pelo Debian (fix_deferred), sem versão corrigida no bookworm
+# até o scan de 16/12/2026 (CI run 49845403390). O app roda como usuário
+# não-root e nunca invoca dpkg/apt em runtime; gerenciador de pacotes só
+# existe na imagem base. Remover quando o fix sair no bookworm.
+CVE-2026-91094
