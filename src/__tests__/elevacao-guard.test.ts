@@ -54,3 +54,10 @@ describe("elevação — dinheiro exato (mutante sobrevivente onda 11)", () => {
     expect(parseBRLToCents(100)).toBe(10000);
   });
 });
+
+describe("auditoria especializada 17/12/2026 — regressões reais", () => {
+  it("login tem landmark main (axe landmark-one-main)", () => {
+    const login = readFileSync(join(process.cwd(), "web/src/pages/Login.tsx"), "utf8");
+    expect(login).toContain("<main");
+  });
+});

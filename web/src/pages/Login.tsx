@@ -20,7 +20,7 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center px-4 py-8">
+    <main className="flex min-h-screen items-center justify-center px-4 py-8">
       <div className="w-full max-w-sm">
         <form onSubmit={submit} className="card overflow-hidden rounded-[2rem]!">
           <div className="h-2 bg-gradient-to-r from-plum-800 via-plum-600 to-coral" aria-hidden="true" />
@@ -62,6 +62,6 @@ export default function LoginPage() {
           </div>
         </form>
       </div>
-    </div>
+    </main>
   );
 }
