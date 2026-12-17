@@ -7,7 +7,7 @@
 // registrada; estouro reprova o CI — ratchet A81, régua só sobe).
 import { execSync } from "node:child_process";
 import { createServer } from "node:http";
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, openSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -30,14 +30,26 @@ const servidor = createServer((req, res) => {
   if (base !== "/" && caminho.startsWith(base)) caminho = "/" + caminho.slice(base.length);
   if (caminho === "/") caminho = "/" + entry;
   const arquivo = normalize(join(dir, caminho));
-  if (!arquivo.startsWith(dir) || !existsSync(arquivo) || !statSync(arquivo).isFile()) {
+  // Sem TOCTOU (CodeQL js/file-system-race): abre uma vez e le do
+  // descritor; nada de existsSync/statSync antes do readFileSync.
+  let dados = null;
+  if (arquivo.startsWith(dir)) {
+    let fd;
+    try {
+      fd = openSync(arquivo, "r");
+      if (fstatSync(fd).isFile()) dados = readFileSync(fd);
+    } catch { dados = null; } finally {
+      if (fd !== undefined) closeSync(fd);
+    }
+  }
+  if (dados === null) {
     if (extname(caminho) && extname(caminho) !== ".html") { res.writeHead(404); res.end(); return; }
     res.writeHead(200, { "content-type": "text/html" });
     res.end(readFileSync(join(dir, entry)));
     return;
   }
   res.writeHead(200, { "content-type": tipos[extname(arquivo)] ?? "application/octet-stream" });
-  res.end(readFileSync(arquivo));
+  res.end(dados);
 });
 await new Promise((r) => servidor.listen(0, "127.0.0.1", r));
 const url = `http://127.0.0.1:${servidor.address().port}${base}`;
