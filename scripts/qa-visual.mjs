@@ -93,7 +93,7 @@ if (!executablePath) { console.error("ERRO: nenhum Chrome/Chromium encontrado.")
 const axeSource = readFileSync(join(toolsDir, "node_modules", "axe-core", "axe.min.js"), "utf8");
 const browser = await chromium.launch({
   executablePath,
-  args: ["--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--no-first-run", "--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--hide-scrollbars", "--font-render-hinting=none", "--disable-lcd-text", "--force-device-scale-factor=1"],
+  args: ["--no-sandbox", "--disable-dev-shm-usage", "--no-first-run", "--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--hide-scrollbars", "--font-render-hinting=none", "--disable-lcd-text", "--force-device-scale-factor=1"],
 });
 
 let falhas = 0;
@@ -113,7 +113,13 @@ function escutaConsole(page, rotulo, permitidos = []) {
   };
 }
 
-async function preparaPagina(page) {
+async function preparaPagina(page, seed) {
+  const semear = seed || cfg.seedLocalStorage;
+  if (semear) {
+    await page.addInitScript((dados) => {
+      for (const [chave, valor] of Object.entries(dados)) localStorage.setItem(chave, valor);
+    }, semear);
+  }
   await page.goto(url, { waitUntil: "load", timeout: 30000 });
   await page.waitForFunction(() => document.body && document.body.textContent.trim().length > 20, { timeout: 15000 });
   if (cfg.esperaSeletor) await page.waitForSelector(cfg.esperaSeletor, { timeout: 15000 });
@@ -194,7 +200,7 @@ try {
     for (const v of violacoes) console.log(`  [${v.impact}] ${v.id} (${v.nodes} nós) ${v.alvo}`);
     if (graves.length) falha(`axe critical/serious no ${vp.nome}: ${graves.map((v) => v.id).join(", ")}`);
 
-    const shot = await page.screenshot({ type: "png", animations: "disabled" });
+    const shot = await page.screenshot({ type: "png", animations: "disabled", timeout: 90000 });
     if (process.env.QA_VISUAL_SHOTS) {
       mkdirSync(process.env.QA_VISUAL_SHOTS, { recursive: true });
       writeFileSync(join(process.env.QA_VISUAL_SHOTS, `${vp.nome}-${vp.width}.png`), shot);
@@ -272,7 +278,7 @@ try {
     }
     if (estados[nome].apiMock) await instalaApiMock(page, estados[nome].apiMock);
     else if (cfg.apiMock) await instalaApiMock(page, cfg.apiMock);
-    await preparaPagina(page);
+    await preparaPagina(page, estados[nome].seedLocalStorage);
     try {
       await executaPassos(page, estados[nome].passos, `estado ${nome}`);
       console.log(`estado ${nome}: exercitado e conferido no DOM`);
