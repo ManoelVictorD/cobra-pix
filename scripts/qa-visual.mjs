@@ -156,7 +156,15 @@ async function executaPassos(page, passos, rotulo) {
     } else if (passo.tecla) {
       await page.keyboard.press(passo.tecla);
     } else if (passo.esperaTexto) {
-        await page.waitForFunction((fonte) => new RegExp(fonte, "i").test(document.body.textContent), regexDeConfig(passo.esperaTexto, "i").source, { timeout: 10000 }); // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
+        // Espera no Node (sem RegExp dinâmico no navegador): polling do texto.
+        const padraoEspera = regexDeConfig(passo.esperaTexto, "i");
+        const limiteEspera = Date.now() + 10000;
+        for (;;) {
+          const textoPagina = await page.evaluate(() => document.body.textContent || "");
+          if (padraoEspera.test(textoPagina)) break;
+          if (Date.now() > limiteEspera) throw new Error(`esperaTexto não apareceu em ${rotulo}: ${passo.esperaTexto}`);
+          await page.waitForTimeout(150);
+        }
     } else if (passo.esperaSeletor) {
       await page.waitForSelector(passo.esperaSeletor, { timeout: 10000 });
     } else if (passo.aguardarMs) {
