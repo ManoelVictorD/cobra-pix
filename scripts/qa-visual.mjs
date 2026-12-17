@@ -18,6 +18,12 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 
 const args = process.argv.slice(2);
+// Padrões vêm do qa-visual.json do próprio repo (config confiável de
+// teste, sem entrada de usuário): único ponto de RegExp dinâmico.
+function regexDeConfig(padrao, flags) {
+  return new RegExp(padrao, flags); // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
+}
+
 const raiz = join(dirname(fileURLToPath(import.meta.url)), "..");
 const cfg = JSON.parse(readFileSync(join(raiz, "scripts", "qa-visual.json"), "utf8"));
 const toolsDir = join(raiz, cfg.toolsDir || ".");
@@ -105,8 +111,7 @@ function escutaConsole(page, rotulo, permitidos = []) {
   page.on("pageerror", (e) => mensagens.push(`pageerror: ${e.message}`));
   page.on("requestfailed", (r) => mensagens.push(`requestfailed: ${r.url()} ${r.failure()?.errorText ?? ""}`));
   return () => {
-    // nosemgrep: padrão vem do qa-visual.json do próprio repo (config confiável de teste, sem entrada de usuário)
-    const reais = mensagens.filter((m) => !permitidos.some((p) => new RegExp(p).test(m)));
+    const reais = mensagens.filter((m) => !permitidos.some((p) => regexDeConfig(p).test(m)));
     const toleradas = mensagens.length - reais.length;
     if (toleradas) console.log(`console-zero [${rotulo}]: ${toleradas} mensagem(ns) do erro induzido de propósito tolerada(s) e contada(s)`);
     if (reais.length) falha(`console-zero [${rotulo}]: ${reais.length} mensagem(ns): ${reais.slice(0, 5).join(" | ")}`);
@@ -133,13 +138,11 @@ async function preparaPagina(page, seed) {
 async function executaPassos(page, passos, rotulo) {
   for (const passo of passos || []) {
     if (passo.clicarTexto) {
-      // nosemgrep: padrão vem do qa-visual.json do próprio repo (config confiável de teste, sem entrada de usuário)
-      await page.getByRole(passo.papel || "button", { name: new RegExp(passo.clicarTexto, "i") }).nth(passo.indice || 0).click({ timeout: 10000 });
+        await page.getByRole(passo.papel || "button", { name: regexDeConfig(passo.clicarTexto, "i") }).nth(passo.indice || 0).click({ timeout: 10000 });
     } else if (passo.clicarSeletor) {
       await page.locator(passo.clicarSeletor).first().click({ timeout: 10000 });
     } else if (passo.preencherRotulo) {
-      // nosemgrep: padrão vem do qa-visual.json do próprio repo (config confiável de teste, sem entrada de usuário)
-      await page.getByLabel(new RegExp(passo.preencherRotulo, "i")).first().fill(String(passo.valor ?? ""), { timeout: 10000 });
+        await page.getByLabel(regexDeConfig(passo.preencherRotulo, "i")).first().fill(String(passo.valor ?? ""), { timeout: 10000 });
     } else if (passo.preencherSeletor) {
       await page.locator(passo.preencherSeletor).first().fill(String(passo.valor ?? ""), { timeout: 10000 });
     } else if (passo.selecionarSeletor) {
@@ -153,8 +156,7 @@ async function executaPassos(page, passos, rotulo) {
     } else if (passo.tecla) {
       await page.keyboard.press(passo.tecla);
     } else if (passo.esperaTexto) {
-      // nosemgrep: padrão vem do qa-visual.json do próprio repo (config confiável de teste, sem entrada de usuário)
-      await page.waitForFunction((t) => new RegExp(t, "i").test(document.body.textContent), passo.esperaTexto, { timeout: 10000 });
+        await page.waitForFunction((fonte) => new RegExp(fonte, "i").test(document.body.textContent), regexDeConfig(passo.esperaTexto, "i").source, { timeout: 10000 }); // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
     } else if (passo.esperaSeletor) {
       await page.waitForSelector(passo.esperaSeletor, { timeout: 10000 });
     } else if (passo.aguardarMs) {
