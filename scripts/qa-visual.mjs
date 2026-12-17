@@ -18,10 +18,35 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 
 const args = process.argv.slice(2);
-// Padrões vêm do qa-visual.json do próprio repo (config confiável de
-// teste, sem entrada de usuário): único ponto de RegExp dinâmico.
-function regexDeConfig(padrao, flags) {
-  return new RegExp(padrao, flags); // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
+// Padrões do qa-visual.json são texto simples (alternação com |, âncoras
+// ^...$ e .* como curinga ordenado): matcher próprio, sem RegExp dinâmico
+// (elimina a classe ReDoS detect-non-literal-regexp na raiz).
+function correspondePadrao(padrao, texto) {
+  const alvo = String(texto).toLowerCase();
+  return String(padrao).split("|").some((alt) => {
+    let p = alt.trim().toLowerCase();
+    const ancoradoInicio = p.startsWith("^");
+    const ancoradoFim = p.endsWith("$");
+    if (ancoradoInicio) p = p.slice(1);
+    if (ancoradoFim) p = p.slice(0, -1);
+    const partes = p.split(".*");
+    let pos = 0;
+    for (let i = 0; i < partes.length; i++) {
+      const parte = partes[i];
+      if (!parte) continue;
+      const idx = alvo.indexOf(parte, pos);
+      if (idx < 0) return false;
+      if (i === 0 && ancoradoInicio && idx !== 0) return false;
+      pos = idx + parte.length;
+    }
+    if (ancoradoFim && partes[partes.length - 1] && pos !== alvo.length) return false;
+    return true;
+  });
+}
+function nomeAcessivel(padrao) {
+  const p = String(padrao);
+  if (p.startsWith("^") && p.endsWith("$")) return { name: p.slice(1, -1), exact: true };
+  return { name: p };
 }
 
 const raiz = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -111,7 +136,7 @@ function escutaConsole(page, rotulo, permitidos = []) {
   page.on("pageerror", (e) => mensagens.push(`pageerror: ${e.message}`));
   page.on("requestfailed", (r) => mensagens.push(`requestfailed: ${r.url()} ${r.failure()?.errorText ?? ""}`));
   return () => {
-    const reais = mensagens.filter((m) => !permitidos.some((p) => regexDeConfig(p).test(m)));
+    const reais = mensagens.filter((m) => !permitidos.some((p) => correspondePadrao(p, m)));
     const toleradas = mensagens.length - reais.length;
     if (toleradas) console.log(`console-zero [${rotulo}]: ${toleradas} mensagem(ns) do erro induzido de propósito tolerada(s) e contada(s)`);
     if (reais.length) falha(`console-zero [${rotulo}]: ${reais.length} mensagem(ns): ${reais.slice(0, 5).join(" | ")}`);
@@ -138,11 +163,11 @@ async function preparaPagina(page, seed) {
 async function executaPassos(page, passos, rotulo) {
   for (const passo of passos || []) {
     if (passo.clicarTexto) {
-        await page.getByRole(passo.papel || "button", { name: regexDeConfig(passo.clicarTexto, "i") }).nth(passo.indice || 0).click({ timeout: 10000 });
+        await page.getByRole(passo.papel || "button", nomeAcessivel(passo.clicarTexto)).nth(passo.indice || 0).click({ timeout: 10000 });
     } else if (passo.clicarSeletor) {
       await page.locator(passo.clicarSeletor).first().click({ timeout: 10000 });
     } else if (passo.preencherRotulo) {
-        await page.getByLabel(regexDeConfig(passo.preencherRotulo, "i")).first().fill(String(passo.valor ?? ""), { timeout: 10000 });
+        await page.getByLabel(passo.preencherRotulo).first().fill(String(passo.valor ?? ""), { timeout: 10000 });
     } else if (passo.preencherSeletor) {
       await page.locator(passo.preencherSeletor).first().fill(String(passo.valor ?? ""), { timeout: 10000 });
     } else if (passo.selecionarSeletor) {
@@ -157,11 +182,11 @@ async function executaPassos(page, passos, rotulo) {
       await page.keyboard.press(passo.tecla);
     } else if (passo.esperaTexto) {
         // Espera no Node (sem RegExp dinâmico no navegador): polling do texto.
-        const padraoEspera = regexDeConfig(passo.esperaTexto, "i");
+        const padraoEspera = passo.esperaTexto;
         const limiteEspera = Date.now() + 10000;
         for (;;) {
           const textoPagina = await page.evaluate(() => document.body.textContent || "");
-          if (padraoEspera.test(textoPagina)) break;
+          if (correspondePadrao(padraoEspera, textoPagina)) break;
           if (Date.now() > limiteEspera) throw new Error(`esperaTexto não apareceu em ${rotulo}: ${passo.esperaTexto}`);
           await page.waitForTimeout(150);
         }
