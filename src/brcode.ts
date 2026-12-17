@@ -110,7 +110,7 @@ export function decodeBrCode(brcode: string): Record<string, string> {
   while (i + 4 <= buf.length) {
     const id = buf.subarray(i, i + 2).toString('utf8');
     const len = parseInt(buf.subarray(i + 2, i + 4).toString('utf8'), 10);
-    if (Number.isNaN(len) || i + 4 + len > buf.length) break;
+    if (Number.isNaN(len) || len < 0 || i + 4 + len > buf.length) break; // len negativo (ex.: '-9') faria o cursor andar para trás e travar o parser
     fields[id] = buf.subarray(i + 4, i + 4 + len).toString('utf8');
     i += 4 + len;
   }

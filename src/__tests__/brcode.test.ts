@@ -85,3 +85,10 @@ describe('buildBrCode', () => {
     expect(() => buildBrCode({ ...BASE, pixKey: '' })).toThrow();
   });
 });
+
+describe('decodeBrCode — comprimento negativo não trava o parser', () => {
+  it("campo com len '-9' encerra a leitura sem loop", () => {
+    expect(decodeBrCode('00-9abcdef')).toEqual({});
+    expect(decodeBrCode('00020126-9xyz')).toEqual({ '00': '01' });
+  });
+});
