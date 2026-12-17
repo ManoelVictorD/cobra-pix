@@ -23,3 +23,13 @@ Defeito encontrado e corrigido: login sem landmark `<main>` (axe moderate). Regr
 | AUD-09 cético independente | NÃO PASSA — aguardando cético independente | Outro agente re-audita do zero com a folha de contato |
 
 Testes: 164 antes, 165 depois (+7 skipped).
+
+## AUD-09 — cético independente (17/12/2026, segunda verificação)
+Independência: agente diferente de quem auditou/corrigiu AUD-01..08; fonte viva conferida antes da leitura deste documento (tarball do HEAD remoto `fe6bcc67630f09f5ae22e9bc5885ae97e86af9d6`, captura própria nos 3 viewports quando há UI, suíte rodada, folha de contato desktop/mobile olhada procurando gêmeo/arquétipo repetido).
+Tentativas de refutação:
+- AUD-01 gêmeo de login na folha de contato (avaliacao-google/estoque-zero/mei-no-azul): balcão do MEI ameixa/coral e 'Entrar no balcão' distinguem; assinatura 0,200
+- AUD-02/05 captura própria 3 viewports: overflowX=0, sem corte; 404 de /v1/* só por backend ausente na captura estática, já registrado no AUD-05 e sem pageerror
+- AUD-05 innerHTML: nenhum fora da guarda de teste
+- AUD-06/07 suíte sequencial: 165 verdes + 7 skipped registrados
+Nenhuma refutação prosperou: cada PASSA/N/A de AUD-01..08 se sustenta na evidência própria do cético.
+| AUD-09 cético independente | PASSA | Tentativas de refutação registradas acima; folha de contato olhada; independência registrada |
