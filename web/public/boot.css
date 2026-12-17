@@ -1,0 +1,31 @@
+/* Estado carregando (boot): skeleton com a identidade do projeto,
+   visível enquanto o JavaScript carrega — sem tela branca, sem salto
+   de layout. Some quando o app monta. */
+.estado-carregando {
+  min-height: 100dvh; display: grid; place-items: center;
+  background: #fff7ed; color: #3b0764; font-family: 'Nunito', system-ui, sans-serif;
+  padding: 2rem 1rem; box-sizing: border-box;
+}
+.estado-carregando .cartao {
+  width: min(26rem, 100%); text-align: center;
+}
+.estado-carregando .anel {
+  width: 3rem; height: 3rem; margin: 0 auto 1.25rem; border-radius: 50%;
+  border: 4px solid color-mix(in srgb, #e11d48 25%, transparent);
+  border-top-color: #e11d48;
+  animation: estado-girar 0.9s linear infinite;
+}
+.estado-carregando p { font-weight: 700; letter-spacing: 0.01em; margin: 0 0 1.25rem; }
+.estado-carregando .barra {
+  height: 0.85rem; border-radius: 999px; margin: 0.6rem auto;
+  background: linear-gradient(90deg, color-mix(in srgb, #3b0764 14%, transparent) 25%, color-mix(in srgb, #3b0764 30%, transparent) 50%, color-mix(in srgb, #3b0764 14%, transparent) 75%);
+  background-size: 200% 100%; animation: estado-pulso 1.4s ease-in-out infinite;
+}
+.estado-carregando .barra:nth-child(3) { width: 82%; }
+.estado-carregando .barra:nth-child(4) { width: 64%; }
+.estado-carregando .barra:nth-child(5) { width: 44%; }
+@keyframes estado-girar { to { transform: rotate(360deg); } }
+@keyframes estado-pulso { 0% { background-position: 120% 0; } 100% { background-position: -80% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .estado-carregando .anel, .estado-carregando .barra { animation: none; }
+}

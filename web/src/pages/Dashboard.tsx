@@ -15,13 +15,17 @@ export default function DashboardPage() {
   const [cobrancas, setCobrancas] = useState<Cobranca[]>([]);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [carregando, setCarregando] = useState(true);
 
   async function load() {
+    setCarregando(true);
     try {
       setDash(await api.dashboard());
       setCobrancas(await api.listCobrancas());
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao carregar');
+    } finally {
+      setCarregando(false);
     }
   }
 
@@ -79,7 +83,12 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {error && <p className="notice-error mt-4">{error}</p>}
+      {carregando && (
+        <div data-estado="carregando" role="status" aria-busy="true" className="card mt-6 p-6 text-center font-semibold text-muted">
+          Carregando o balcão de cobranças…
+        </div>
+      )}
+      {error && <p className="notice-error mt-4" role="alert">{error}</p>}
       {notice && <p className="notice-ok mt-4">{notice}</p>}
 
       {dash && (
@@ -97,7 +106,7 @@ export default function DashboardPage() {
           <div className="card-lilac p-5">
             <p className="text-sm font-bold text-plum-700">Recebido neste mês</p>
             <p className="mt-1 font-mono text-3xl font-bold tracking-tight text-plum-800">{formatBRL(dash.recebidoMesCents)}</p>
-            <p className="mt-1 text-sm font-medium text-plum-700/80">{dash.recebidoMesCount} cobrança(s)</p>
+            <p className="mt-1 text-sm font-medium text-plum-700">{dash.recebidoMesCount} cobrança(s)</p>
           </div>
         </div>
       )}

@@ -1,0 +1,147 @@
+{
+  "dir": "web/dist",
+  "base": "/",
+  "toolsDir": ".",
+  "baseline": "tests/visual/baseline-desktop.png",
+  "maxDiffRatio": 0.045,
+  "apiMock": {
+    "/v1/me": {
+      "email": "loja@exemplo.com.br"
+    },
+    "/v1/dashboard": {
+      "aReceberCents": 123450,
+      "aReceberCount": 3,
+      "atrasadoCents": 20000,
+      "atrasadoCount": 1,
+      "recebidoMesCents": 540000,
+      "recebidoMesCount": 9,
+      "byMonth": []
+    },
+    "/v1/cobrancas": [
+      {
+        "id": "c1",
+        "clienteId": "cl1",
+        "descricao": "Mensalidade do plano",
+        "amountCents": 8990,
+        "vencimento": "2026-12-20",
+        "frequencia": "mensal",
+        "status": "a_receber",
+        "brcode": "000201"
+      }
+    ],
+    "/v1/clientes": [
+      {
+        "id": "cl1",
+        "nome": "Ana Beatriz",
+        "whatsapp": "31999999999"
+      }
+    ]
+  },
+  "estados": {
+    "carregando": {
+      "atrasarPadrao": "**/v1/**",
+      "apiMock": {
+        "/v1/me": {
+          "email": "loja@exemplo.com.br"
+        },
+        "/v1/dashboard": {
+          "aReceberCents": 123450,
+          "aReceberCount": 3,
+          "atrasadoCents": 20000,
+          "atrasadoCount": 1,
+          "recebidoMesCents": 540000,
+          "recebidoMesCount": 9,
+          "byMonth": []
+        },
+        "/v1/cobrancas": [
+          {
+            "id": "c1",
+            "clienteId": "cl1",
+            "descricao": "Mensalidade do plano",
+            "amountCents": 8990,
+            "vencimento": "2026-12-20",
+            "frequencia": "mensal",
+            "status": "a_receber",
+            "brcode": "000201"
+          }
+        ],
+        "/v1/clientes": [
+          {
+            "id": "cl1",
+            "nome": "Ana Beatriz",
+            "whatsapp": "31999999999"
+          }
+        ]
+      }
+    },
+    "vazio": {
+      "apiMock": {
+        "/v1/me": {
+          "email": "loja@exemplo.com.br"
+        },
+        "/v1/dashboard": {
+          "aReceberCents": 123450,
+          "aReceberCount": 0,
+          "atrasadoCents": 20000,
+          "atrasadoCount": 1,
+          "recebidoMesCents": 540000,
+          "recebidoMesCount": 9,
+          "byMonth": []
+        },
+        "/v1/cobrancas": [],
+        "/v1/clientes": [
+          {
+            "id": "cl1",
+            "nome": "Ana Beatriz",
+            "whatsapp": "31999999999"
+          }
+        ]
+      },
+      "passos": [
+        {
+          "esperaTexto": "Nenhuma cobrança ainda"
+        }
+      ]
+    },
+    "erro": {
+      "apiMock": {
+        "/v1/me": {
+          "email": "loja@exemplo.com.br"
+        },
+        "/v1/dashboard": {
+          "__status": 500,
+          "__corpo": {
+            "error": "Falha ao carregar o painel"
+          }
+        },
+        "/v1/cobrancas": [
+          {
+            "id": "c1",
+            "clienteId": "cl1",
+            "descricao": "Mensalidade do plano",
+            "amountCents": 8990,
+            "vencimento": "2026-12-20",
+            "frequencia": "mensal",
+            "status": "a_receber",
+            "brcode": "000201"
+          }
+        ],
+        "/v1/clientes": [
+          {
+            "id": "cl1",
+            "nome": "Ana Beatriz",
+            "whatsapp": "31999999999"
+          }
+        ]
+      },
+      "passos": [
+        {
+          "esperaTexto": "Falha ao carregar o painel"
+        }
+      ],
+      "consolePermitido": [
+        "Failed to load resource.*500"
+      ]
+    }
+  }
+}

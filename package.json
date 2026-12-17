@@ -24,7 +24,9 @@
     "tsx": "^4.19.2",
     "typescript": "^5.7.3",
     "typescript-eslint": "^8.19.0",
-    "vitest": "^4.1.12"
+    "vitest": "^4.1.12",
+    "axe-core": "4.14.1",
+    "pngjs": "7.0.0"
   },
   "engines": {
     "node": ">=24.24.0"
@@ -44,7 +46,9 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:mutation": "node scripts/mutation-check.mjs",
-    "test:performance": "node scripts/performance-budget.mjs"
+    "test:performance": "node scripts/performance-budget.mjs",
+    "qa:visual": "node scripts/qa-visual.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "type": "module",
   "version": "1.0.0"

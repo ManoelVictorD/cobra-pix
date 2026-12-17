@@ -244,3 +244,26 @@ jobs:
           CHROME_PATH: /usr/bin/google-chrome
         run: npm run test:performance
 
+  qa-visual:
+    name: QA visual (axe + desktop/tablet/mobile + console-zero + regressão visual + estados)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24.24.0
+      - name: Instalar dependências
+        run: npm ci
+      - name: Build da interface
+        run: npm run build:web
+      - name: Confirmar Chrome do runner
+        run: google-chrome --version || chromium --version || chromium-browser --version
+      - name: QA visual (axe, 3 viewports, console-zero, regressão visual, estados)
+        env:
+          CHROMIUM_EXECUTABLE: /usr/bin/google-chrome
+        run: node scripts/qa-visual.mjs

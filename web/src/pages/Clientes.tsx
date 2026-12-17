@@ -14,9 +14,15 @@ export default function ClientesPage() {
   const [whatsapp, setWhatsapp] = useState('');
   const [email, setEmail] = useState('');
   const [error, setError] = useState('');
+  const [carregando, setCarregando] = useState(true);
 
   async function load() {
-    setClientes(await api.listClientes());
+    setCarregando(true);
+    try {
+      setClientes(await api.listClientes());
+    } finally {
+      setCarregando(false);
+    }
   }
 
   useEffect(() => {
@@ -67,7 +73,8 @@ export default function ClientesPage() {
               className="input-field" />
           </label>
         </div>
-        {error && <p className="notice-error mt-4">{error}</p>}
+        {carregando && <p data-estado="carregando" role="status" aria-busy="true" className="mt-4 font-semibold text-muted">Carregando clientes…</p>}
+        {error && <p className="notice-error mt-4" role="alert">{error}</p>}
         <button type="submit" className="btn btn-plum mt-5">
           Adicionar cliente
         </button>
