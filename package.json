@@ -48,7 +48,9 @@
     "test:mutation": "node scripts/mutation-check.mjs",
     "test:performance": "node scripts/performance-budget.mjs",
     "qa:visual": "node scripts/qa-visual.mjs",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "teclado-check": "node scripts/teclado-check.mjs",
+    "format-check": "node scripts/format-check.mjs"
   },
   "type": "module",
   "version": "1.0.0"

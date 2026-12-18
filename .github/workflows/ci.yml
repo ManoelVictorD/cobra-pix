@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -38,7 +41,7 @@ jobs:
           node-version: 24.24.0
           cache: npm
       - name: Instalar dependências
-        run: npm ci
+        run: npm ci --ignore-scripts
       - name: npm audit (bloqueia high/critical)
         run: npm audit --audit-level=high
       - name: Lint
@@ -232,7 +235,7 @@ jobs:
         with:
           node-version: 24.24.0
           cache: npm
-      - run: npm ci --no-audit --no-fund
+      - run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Confirmar Chrome pré-instalado no runner
         run: |
           command -v google-chrome || command -v chromium || command -v chromium-browser || { echo "Chrome/Chromium não encontrado no runner"; exit 1; }
@@ -258,7 +261,7 @@ jobs:
         with:
           node-version: 24.24.0
       - name: Instalar dependências
-        run: npm ci
+        run: npm ci --ignore-scripts
       - name: Build da interface
         run: npm run build:web
       - name: Confirmar Chrome do runner
