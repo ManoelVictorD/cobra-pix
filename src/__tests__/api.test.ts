@@ -350,6 +350,10 @@ describe('camadas adicionais de segurança', () => {
     expect(csp).toContain("default-src 'self'");
     expect(csp).toContain("frame-ancestors 'none'");
     expect(csp).toContain('fonts.googleapis.com');
+    // ESP-04 18/12: script-src só 'self', sem unsafe-inline/eval.
+    const scriptSrc = csp.split(';').map((d) => d.trim()).find((d) => d.startsWith('script-src')) ?? '';
+    expect(scriptSrc).toBe("script-src 'self'");
+    expect(csp).toContain("object-src 'none'");
   });
 
   it('GET /v1/clientes/:id com id inválido -> 400', async () => {
