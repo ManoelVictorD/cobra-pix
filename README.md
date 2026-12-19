@@ -4,6 +4,10 @@
 
 O MEI cobra o cliente inadimplente à mão, no WhatsApp, e perde tempo e dinheiro perseguindo pagamento. O cobra-pix resolve isso: você cadastra o cliente e a cobrança, o sistema gera o QR Pix, lembra o cliente no WhatsApp nos 4 momentos certos e o cliente paga pelo portal — você só confirma o recebimento com 1 clique.
 
+## Captura de tela
+
+![Captura de tela da interface do projeto](tests/visual/baseline-desktop.png)
+
 ## O que a v1 faz
 
 - **Clientes + cobranças recorrentes** — mensal, semanal ou avulsa, com QR Pix (BR Code estático gerado localmente, **sem PSP e sem mensalidade**).
