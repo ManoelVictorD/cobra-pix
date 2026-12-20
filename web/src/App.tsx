@@ -44,7 +44,7 @@ function Layout() {
           </div>
         </div>
       </header>
-      <main>
+      <main id="conteudo" tabIndex={-1}>
         <Outlet />
       </main>
       <footer className="border-t border-plum-200/70 py-5 text-center text-xs font-medium text-muted">
