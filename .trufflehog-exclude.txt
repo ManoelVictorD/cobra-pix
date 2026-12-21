@@ -1,0 +1,19 @@
+# Exclusão cirúrgica do TruffleHog (baseline A42) — 21/12/2026.
+# O scan agendado de histórico completo (run 50792444822, HEAD
+# 5b782afa) achou 2 URIs Postgres placeholder com userinfo de teste
+# (verified=0, unverified=2; usuário/senha de serviço de teste,
+# hosts localhost/db). Os literais estão só no histórico destes
+# cinco arquivos; no HEAD a URL de teste já é montada por formato
+# (printf %s) e nenhum arquivo traz o literal. Não é segredo real;
+# reescrever o histórico público é decisão nomeada do Manoel, nunca
+# enfraquecer o detector.
+# Só estes cinco arquivos saem do TruffleHog; o Gitleaks segue
+# cobrindo o repositório inteiro (histórico completo, sem
+# allowlist), com regressão
+# src/__tests__/sem-uri-userinfo-literal.test.ts barrando o literal
+# no HEAD.
+\.env\.example
+\.github/workflows/ci\.yml
+README\.md
+docker-compose\.yml
+src/config\.ts

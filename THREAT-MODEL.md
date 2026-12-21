@@ -84,3 +84,21 @@ A42/A12 **não** declarado conforme no schedule até run agendado verde
 posterior no HEAD vigente.
 
 > Modelo completo e canônico: [`docs/THREAT-MODEL.md`](docs/THREAT-MODEL.md). Este arquivo da raiz é o tripwire A49 + catálogo; em divergência, vale o de `docs/`.
+
+Atualização 21/12/2026 (auditoria quíntupla, frente E2): o schedule de
+segunda (run `50792444822`, HEAD `5b782afa`) reprovou de novo com
+**verified=0, unverified=2** — placeholders históricos de URI
+Postgres com userinfo de teste (hosts `localhost`/`db`, nenhum
+segredo ativo) em `.env.example`, `.github/workflows/ci.yml`,
+`README.md`, `docker-compose.yml` e `src/config.ts`; no HEAD nenhum
+arquivo traz o literal (URL de teste montada por formato). Correção
+no padrão da frota (docs-responde 20/12, frente D 21/12): exclusão
+cirúrgica só desses cinco arquivos em `.trufflehog-exclude.txt`
+(`--exclude-paths`, `verified,unknown` segue bloqueante no restante,
+sem `--exclude-detectors`, sem continue-on-error), regressão nomeada
+`src/__tests__/sem-uri-userinfo-literal.test.ts` barrando o literal
+no HEAD e Gitleaks seguindo cobrindo o repositório inteiro sem
+allowlist. O residual continua sendo o histórico: apagá-lo exige
+reescrita de histórico público, decisão nomeada do Manoel; até lá o
+estado é a exclusão cirúrgica registrada, não conformidade por
+ressalva.
