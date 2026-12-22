@@ -49,7 +49,7 @@ export function crc16Ccitt(payload: string): string {
 }
 
 /** Um campo TLV: ID (2 dígitos) + tamanho em bytes (2 dígitos) + valor. */
-export function tlv(id: string, value: string): string {
+function tlv(id: string, value: string): string {
   const length = Buffer.byteLength(value, 'utf8');
   if (length > 99) throw new Error(`Campo ${id} excede 99 bytes`);
   return `${id}${String(length).padStart(2, '0')}${value}`;
@@ -64,7 +64,7 @@ function truncateBytes(value: string, maxBytes: number): string {
   return result;
 }
 
-export function validateBrCodeInput(input: BrCodeInput): void {
+function validateBrCodeInput(input: BrCodeInput): void {
   // O limite é em BYTES (gap 6.5): chave de 77 caracteres multibyte
   // estourava o TLV de 99 bytes do campo 26 e virava erro 500.
   if (!input.pixKey || Buffer.byteLength(input.pixKey, 'utf8') > 77) {

@@ -34,7 +34,7 @@ export interface Dashboard {
   byMonth: { mes: string; recebidoCents: number; aReceberCents: number }[];
 }
 
-export const BRL = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+const BRL = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 export const formatBRL = (cents: number) => BRL.format(cents / 100);
 export const formatDate = (iso: string) => {
   const [y, m, d] = iso.split('-');

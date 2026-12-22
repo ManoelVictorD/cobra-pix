@@ -56,3 +56,13 @@ scanning + push protection, code scanning, branch protection
 anti-force/delete, topics/homepage/descrição coerentes.
 Request-id, log JSON opt-in, /v1/metrics, gzip (ESP-05/20); heartbeat uptime (ESP-20); adversarial IA do bot (ESP-11/21).
 N/A só por superfície inexistente, registrado no relatório do grupo 3.
+
+## 2026-12-22 frente G (ESP-19 release/supply chain + ESP-17 higiene)
+
+- SECURITY.md: tabela de versões suportadas coerente com a versão real
+  (1.0.0, tag v1.0.0), canal de reporte e prazo de resposta conferidos, política
+  de release imutável registrada (tag nunca reescrita, correção em
+  versão nova, SBOM + SHA256SUMS + atestação de proveniência).
+- release.yml: removido o fallback com sobrescrita de artefato
+  publicado; release existente faz o workflow falhar.
+- ESP-17: gate Knip 6.57.0 no CI (npm run knip apos build do front-end, com dependencias da raiz e de web instaladas), knip.json com workspaces raiz e web e entry de scripts, testes e fuzz; baseline 2026-12-22 achou 18 exports mortos (2 sem nenhum uso removidos: REMINDER_TYPES e isValidPhone; 16 exports sem uso externo viraram internos), dependencia @types/node-cron morta removida (node-cron 4 traz tipos proprios) e @eslint/js usado sem declarar, agora declarado; excecoes nomeadas: axe-core, pngjs e playwright-core carregados de forma dinamica pelos scripts de QA, tailwindcss consumido via @import no CSS de web.

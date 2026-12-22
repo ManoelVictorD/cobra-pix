@@ -15,22 +15,22 @@ import {
   hashPortalToken, materializarCobranca, newPortalToken, portalTokenExpiry,
 } from './store.js';
 
-export const MIGRATION_001 = readFileSync(
+const MIGRATION_001 = readFileSync(
   join(dirname(fileURLToPath(import.meta.url)), '..', 'migrations', '001_init.sql'),
   'utf8',
 );
 
-export const MIGRATION_002 = readFileSync(
+const MIGRATION_002 = readFileSync(
   join(dirname(fileURLToPath(import.meta.url)), '..', 'migrations', '002_idempotency.sql'),
   'utf8',
 );
 
-export const MIGRATION_003 = readFileSync(
+const MIGRATION_003 = readFileSync(
   join(dirname(fileURLToPath(import.meta.url)), '..', 'migrations', '003_idempotency_body_hash.sql'),
   'utf8',
 );
 
-export const MIGRATION_004 = readFileSync(
+const MIGRATION_004 = readFileSync(
   join(dirname(fileURLToPath(import.meta.url)), '..', 'migrations', '004_portal_token_hash_lembretes.sql'),
   'utf8',
 );

@@ -51,7 +51,7 @@ export interface Cobranca {
   createdAt: string;
 }
 
-export type ReminderStatus = 'pendente' | 'enviando' | 'enviado' | 'falhou' | 'pulado';
+type ReminderStatus = 'pendente' | 'enviando' | 'enviado' | 'falhou' | 'pulado';
 
 export interface Lembrete {
   id: string;
@@ -130,7 +130,7 @@ export function materializarCobranca(data: NovaCobranca): Omit<Cobranca, 'id' | 
   };
 }
 
-export function portalTokenValido(c: Cobranca, now = new Date()): boolean {
+function portalTokenValido(c: Cobranca, now = new Date()): boolean {
   if (c.portalTokenRevokedAt) return false;
   if (c.portalTokenExpiresAt && new Date(c.portalTokenExpiresAt) <= now) return false;
   return true;
@@ -217,7 +217,7 @@ function nowISO(): string {
   return new Date().toISOString();
 }
 
-export function lembreteDevido(l: Lembrete, nowISO: string): boolean {
+function lembreteDevido(l: Lembrete, nowISO: string): boolean {
   if (l.scheduledAt > nowISO || l.attempts >= MAX_TENTATIVAS_LEMBRETE) return false;
   if (l.status === 'pendente') return true;
   if (l.status === 'falhou') return !l.nextAttemptAt || l.nextAttemptAt <= nowISO;

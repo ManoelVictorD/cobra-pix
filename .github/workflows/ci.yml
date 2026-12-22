@@ -57,6 +57,8 @@ jobs:
         run: npm run build
       - name: Build do front-end
         run: npm run build:web
+      - name: Código morto e dependência sem uso (Knip, ESP-17)
+        run: npm run knip
       - name: npm audit web (bloqueia high/critical)
         run: npm --prefix web audit --audit-level=high
 

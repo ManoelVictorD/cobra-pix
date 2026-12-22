@@ -18,7 +18,7 @@ export interface Session {
   expiresAt: number;
 }
 
-export const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 export const SESSION_COOKIE = 'cobra_session';
 
 export class SessionStore {

@@ -28,11 +28,3 @@ export function normalizePhone(raw: string): string {
   return `55${local}`;
 }
 
-export function isValidPhone(raw: string): boolean {
-  try {
-    normalizePhone(raw);
-    return true;
-  } catch {
-    return false;
-  }
-}

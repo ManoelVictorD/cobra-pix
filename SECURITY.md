@@ -37,3 +37,20 @@ provedor. Nenhum segredo está hardcoded — todos vivem em variáveis de ambien
   volume Docker, fora do Git).
 - Não concilia pagamentos automaticamente na v1 (a confirmação é manual
   — ver o README).
+
+## Versões suportadas
+
+| Versão | Suporte de segurança |
+|---|---|
+| 1.0.x (atual: 1.0.0, tag v1.0.0) | Sim, correções de segurança |
+| anteriores a 1.0 | Não |
+
+## Release imutável
+
+- Tag publicada nunca é movida, reescrita ou reutilizada. Correção sai
+  sempre em versão nova, com incremento de patch no SemVer.
+- Artefato de release nunca é substituído: o workflow de release falha
+  se a release da tag já existir, sem sobrescrever arquivo publicado.
+- Cada release publica SBOM SPDX, arquivo `SHA256SUMS` com o checksum
+  SHA-256 dos artefatos e atestação de proveniência do build. Confira o
+  checksum antes de usar qualquer artefato baixado.

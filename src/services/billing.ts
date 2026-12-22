@@ -12,10 +12,8 @@
 export type Frequencia = 'avulsa' | 'semanal' | 'mensal';
 export type ReminderType = 'antes3d' | 'vencimento' | 'atraso3d' | 'atraso7d';
 
-export const REMINDER_TYPES: ReminderType[] = ['antes3d', 'vencimento', 'atraso3d', 'atraso7d'];
-
 /** "2026-12-06" -> Date em UTC (meia-noite). */
-export function parseISODate(isoDate: string): Date {
+function parseISODate(isoDate: string): Date {
   const [y, m, d] = isoDate.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d));
 }

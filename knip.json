@@ -1,0 +1,33 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "workspaces": {
+    ".": {
+      "entry": [
+        "src/scripts/*.ts",
+        "scripts/*.mjs",
+        "src/__tests__/**/*.ts",
+        "fuzz/*.ts"
+      ],
+      "project": [
+        "src/**/*.ts",
+        "scripts/**/*.mjs"
+      ],
+      "ignoreDependencies": [
+        "axe-core",
+        "pngjs",
+        "playwright-core"
+      ]
+    },
+    "web": {
+      "entry": [
+        "src/main.tsx"
+      ],
+      "project": [
+        "src/**/*.{ts,tsx}"
+      ],
+      "ignoreDependencies": [
+        "tailwindcss"
+      ]
+    }
+  }
+}

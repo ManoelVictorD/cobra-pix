@@ -25,7 +25,7 @@ export interface ProviderOptions {
 }
 
 /** Baileys — API não oficial do WhatsApp. Import dinâmico: quem não usa Baileys não paga o custo. */
-export class BaileysProvider implements WhatsAppProvider {
+class BaileysProvider implements WhatsAppProvider {
   readonly kind = 'baileys';
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private sock: any = null;
@@ -80,7 +80,7 @@ export class BaileysProvider implements WhatsAppProvider {
 }
 
 /** Cloud API oficial da Meta — esqueleto funcional da evolução (v2). */
-export class CloudApiProvider implements WhatsAppProvider {
+class CloudApiProvider implements WhatsAppProvider {
   readonly kind = 'cloud';
 
   constructor(private token: string, private phoneNumberId: string) {

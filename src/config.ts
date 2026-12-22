@@ -16,8 +16,8 @@
  * nunca há senha padrão fixa e a senha nunca vai para o log.
  */
 
-export type WhatsappProviderKind = 'baileys' | 'cloud' | 'log';
-export type NodeEnv = 'production' | 'development' | 'test';
+type WhatsappProviderKind = 'baileys' | 'cloud' | 'log';
+type NodeEnv = 'production' | 'development' | 'test';
 
 export interface AppConfig {
   port: number;
