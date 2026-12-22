@@ -43,3 +43,10 @@ CVE-2026-9538
 # não-root e nunca invoca dpkg/apt em runtime; gerenciador de pacotes só
 # existe na imagem base. Remover quando o fix sair no bookworm.
 CVE-2026-91094
+
+# CVE-2026-146838, libc6/libc-bin (buffer overflow nas rotinas de
+# conversão de caracteres do glibc). Sem versão corrigida publicada no
+# bookworm até o scan de 22/12/2026. O app não invoca iconv do glibc:
+# o Node usa o ICU próprio para codificação de texto. Remover quando o
+# fix sair no bookworm.
+CVE-2026-146838
