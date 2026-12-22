@@ -1,6 +1,6 @@
-# Produto — cobra-pix
+# Produto - cobra-pix
 
-Cobrança Pix com lembrete automático no WhatsApp para MEI — QR Pix, régua de lembretes, portal do cliente, confirmação manual.
+Cobrança Pix com lembrete automático no WhatsApp para MEI - QR Pix, régua de lembretes, portal do cliente, confirmação manual.
 
 ## Persona
 Quem sente a dor que este projeto resolve, no contexto de uso real
@@ -72,7 +72,7 @@ funcional e disfuncional for aplicado a amostra real.
 | Painel a receber, atrasado e recebido por cliente e mês | Desempenho | Mostra onde o dinheiro está preso sem abrir planilha |
 | Cobrança recorrente que gera a próxima ao confirmar | Atrativa | Mensalidade se renova sozinha e o dono só confere |
 | Exportação em CSV com teto declarado | Atrativa | Leva o controle para a contabilidade sem retrabalho |
-| Rotação e revogação do link do portal | Indiferente para a maioria | Importa no vazamento raro, não no uso de todo mês |
+| Rotação e revogação do link do portal | Indiferente | Importa no vazamento raro, não no uso de todo mês |
 | Disparo em massa para lista comprada | Reversa | Queima o número, viola a proposta de régua contida e aproxima o produto de spam |
 | Guardar saldo ou intermediar o dinheiro do cliente | Reversa | Virar intermediário financeiro muda o risco e a obrigação legal do produto |
 
