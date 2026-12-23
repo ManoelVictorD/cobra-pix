@@ -4,3 +4,26 @@
 :root{color-scheme:light dark}
 body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+
+/* Cores forçadas do sistema (ESP-16): no modo de cores forçadas do
+   Windows e afins, a paleta própria sai e entram as cores do sistema.
+   Foco e estado nunca dependem só de cor ou de sombra: foco com
+   contorno Highlight, estado com borda e texto já presentes. */
+@media (forced-colors: active) {
+  body { background: Canvas; color: CanvasText; }
+  a { color: LinkText; }
+  button, input, select, textarea, summary {
+    background: ButtonFace; color: ButtonText;
+    border: 1px solid ButtonText; box-shadow: none;
+  }
+  :focus-visible { outline: 3px solid Highlight; outline-offset: 2px; }
+  .skip-link { background: Canvas; color: LinkText; border: 1px solid CanvasText; }
+  ::selection { background: Highlight; color: HighlightText; }
+  .card { border: 1px solid CanvasText; box-shadow: none; }
+  .btn-plum, .btn-coral { background: ButtonFace; color: ButtonText; border: 2px solid ButtonText; }
+  .btn-outline, .btn-ghost-danger { border-style: dashed; }
+  .input-field { background: Field; color: FieldText; border: 1px solid ButtonText; }
+  .input-field:focus { outline: 3px solid Highlight; outline-offset: 2px; }
+  .badge { border: 1px solid CanvasText; color: CanvasText; }
+  .eyebrow { color: CanvasText; }
+}
