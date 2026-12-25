@@ -62,7 +62,7 @@ export default function PortalPage() {
           <p className="text-center font-display text-xs font-black tracking-[0.22em] text-plum-700">COBRANÇA PIX</p>
           <h1 className="mt-2 text-center font-display text-2xl font-black text-ink">{data.descricao}</h1>
           <p className="mt-1 text-center text-sm font-medium text-muted">
-            Olá, {data.clienteNome} — vencimento {formatDate(data.vencimento)}
+            Olá, {data.clienteNome}, vencimento {formatDate(data.vencimento)}
           </p>
           <p className="mt-4 text-center font-mono text-4xl font-bold tracking-tight text-plum-800">{formatBRL(data.amountCents)}</p>
 
@@ -88,7 +88,7 @@ export default function PortalPage() {
 
               <div className="mt-5">
                 <label className="field-label">
-                  Comprovante (opcional — texto ou link)
+                  Comprovante (opcional, texto ou link)
                   <input
                     value={receipt}
                     onChange={(e) => setReceipt(e.target.value)}
@@ -108,7 +108,7 @@ export default function PortalPage() {
 
           {(claimed || data.status === 'aguardando_confirmacao') && (
             <p className="mt-5 rounded-xl bg-coral-mist px-3 py-3 text-center text-sm font-bold text-coral-ink">
-              Pagamento avisado! O recebedor vai confirmar o recebimento — obrigado.
+              Pagamento avisado! O recebedor vai confirmar o recebimento, obrigado.
             </p>
           )}
           {data.status === 'recebida' && (
@@ -121,7 +121,7 @@ export default function PortalPage() {
           </p>
         </div>
       </div>
-      <p className="mt-4 text-xs font-medium text-muted">cobra-pix — cobrança Pix para MEI</p>
+      <p className="mt-4 text-xs font-medium text-muted">cobra-pix: cobrança Pix para MEI</p>
     </div>
   );
 }

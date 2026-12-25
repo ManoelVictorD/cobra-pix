@@ -71,7 +71,7 @@ export default function DashboardPage() {
         <div>
           <p className="eyebrow">Seu balcão de cobranças</p>
           <h1 className="mt-1 font-display text-3xl font-black text-ink">Painel</h1>
-          <p className="mt-1 text-sm font-medium text-muted">A receber, atrasado e recebido — sem perseguir ninguém no WhatsApp.</p>
+          <p className="mt-1 text-sm font-medium text-muted">A receber, atrasado e recebido, sem perseguir ninguém no WhatsApp.</p>
         </div>
         <div className="flex gap-2">
           <a href="/v1/cobrancas.csv" className="btn btn-outline">

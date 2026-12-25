@@ -29,7 +29,7 @@ export default function LoginPage() {
             <h1 className="mt-2 font-display text-3xl font-black tracking-tight text-ink">
               cobra<span className="text-coral-deep">-pix</span>
             </h1>
-            <p className="mt-1 text-sm font-medium text-muted">Painel do dono — entre com o e-mail e a senha de admin.</p>
+            <p className="mt-1 text-sm font-medium text-muted">Painel do dono: entre com o e-mail e a senha de admin.</p>
             <label className="field-label mt-6">
               E-mail
               <input

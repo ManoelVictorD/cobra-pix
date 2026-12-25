@@ -102,7 +102,7 @@ export default function ClientesPage() {
                   </span>
                 </td>
                 <td className="px-4 py-3 font-mono text-sm text-plum-800">{c.whatsapp}</td>
-                <td className="px-4 py-3 text-muted">{c.email ?? '—'}</td>
+                <td className="px-4 py-3 text-muted">{c.email ?? '-'}</td>
                 <td className="px-4 py-3 text-right">
                   <button onClick={() => void remove(c.id, c.nome)} className="text-sm font-bold text-coral-ink hover:underline">
                     Excluir

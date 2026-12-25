@@ -6,7 +6,7 @@ const REGUA = [
   { quando: '3 dias antes', oQue: 'Um lembrete gentil, para ninguém ser pego de surpresa.' },
   { quando: 'No vencimento', oQue: 'O lembrete do dia, com o link de pagamento.' },
   { quando: '3 dias de atraso', oQue: 'Um toque educado, sem constrangimento.' },
-  { quando: '7 dias de atraso', oQue: 'O último lembrete — firme, mas sempre respeitoso.', ultimo: true },
+  { quando: '7 dias de atraso', oQue: 'O último lembrete, firme, mas sempre respeitoso.', ultimo: true },
 ];
 
 export default function NovaCobrancaPage() {
@@ -64,7 +64,7 @@ export default function NovaCobrancaPage() {
             className="input-field">
             <option value="">Selecione…</option>
             {clientes.map((c) => (
-              <option key={c.id} value={c.id}>{c.nome} — {c.whatsapp}</option>
+              <option key={c.id} value={c.id}>{c.nome}, {c.whatsapp}</option>
             ))}
           </select>
         </label>
@@ -109,7 +109,7 @@ export default function NovaCobrancaPage() {
       <section className="card-lilac mt-6 p-6" aria-label="Régua de lembretes no WhatsApp">
         <h2 className="font-display text-lg font-black text-ink">A régua de lembretes</h2>
         <p className="mt-1 text-sm font-medium text-plum-700/90">
-          Quatro toques automáticos no WhatsApp — você não precisa lembrar de cobrar ninguém.
+          Quatro toques automáticos no WhatsApp, você não precisa lembrar de cobrar ninguém.
         </p>
         <ol className="timeline mt-5">
           {REGUA.map((passo) => (

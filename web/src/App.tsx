@@ -48,7 +48,7 @@ function Layout() {
         <Outlet />
       </main>
       <footer className="border-t border-plum-200/70 py-5 text-center text-xs font-medium text-muted">
-        cobra-pix v1 — confirmação de pagamento manual. Sem PSP, sem mensalidade, auto-hospedado.
+        cobra-pix v1: confirmação de pagamento manual. Sem PSP, sem mensalidade, auto-hospedado.
       </footer>
     </div>
   );
