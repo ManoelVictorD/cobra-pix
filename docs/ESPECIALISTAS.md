@@ -66,3 +66,26 @@ N/A só por superfície inexistente, registrado no relatório do grupo 3.
 - release.yml: removido o fallback com sobrescrita de artefato
   publicado; release existente faz o workflow falhar.
 - ESP-17: gate Knip 6.57.0 no CI (npm run knip apos build do front-end, com dependencias da raiz e de web instaladas), knip.json com workspaces raiz e web e entry de scripts, testes e fuzz; baseline 2026-12-22 achou 18 exports mortos (2 sem nenhum uso removidos: REMINDER_TYPES e isValidPhone; 16 exports sem uso externo viraram internos), dependencia @types/node-cron morta removida (node-cron 4 traz tipos proprios) e @eslint/js usado sem declarar, agora declarado; excecoes nomeadas: axe-core, pngjs e playwright-core carregados de forma dinamica pelos scripts de QA, tailwindcss consumido via @import no CSS de web.
+
+## Passada ESP-08 a ESP-14 de 2026-12-26 (baseline A179)
+
+Revisão de código por tipo de mudança (ESP-12, SSDF PW.7): regra de
+cobrança, régua ou portal pede leitura humana da diferença inteira e
+teste novo na suíte vitest antes do merge; dependência pede
+`npm audit --audit-level=high` e revisão do changelog; interface pede
+design-lint e conferência visual; documento pede leitura e links.
+Análise automatizada que já roda no CI deste repo: eslint em `src`,
+knip, Semgrep, CodeQL, gitleaks, Trivy na imagem Docker, scorecard e
+secret-scan. Achados desta passada, triados: faltava consequência
+declarada para o orçamento de erro, corrigido em docs/SLO.md;
+faltava teste de CORS do Fastify, criado; faltava registro do
+art. 37 nomeando cliente, WhatsApp e hash do token, criado no
+PRIVACY.md. Nenhum achado ficou aberto sem dono.
+
+Vereditos: ESP-08 N/A, não há desktop Electron, o produto é servidor
+Fastify com painel web. ESP-09 N/A, não há firmware nem dispositivo.
+ESP-10 PASSA, orçamento com consequência em docs/SLO.md. ESP-11
+PASSA, teste de CORS novo prova origem estranha, nula e parecida sem
+reflexo nem credencial. ESP-12 PASSA, decisão acima. ESP-13 PASSA,
+registro no PRIVACY.md. ESP-14 PASSA, teste de transição da cobrança
+e do lembrete com cobertura declarada no próprio arquivo.
